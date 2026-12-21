@@ -1,4 +1,5 @@
 package com.realsens1.apptime
+
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
@@ -12,7 +13,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.work.*
 import com.realsens1.apptime.data.*
 import kotlinx.coroutines.launch
@@ -28,8 +31,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTimeScreen(
                 onPermission = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
-                onRefresh = { lifecycleScope.launch { UsageCollector.importHistory(this@MainActivity) } },
-                load = { UsageDatabase.get(this).usageDao().all() },
+                refresh = {
+                    UsageCollector.importHistory(this@MainActivity)
+                    UsageDatabase.get(this@MainActivity).usageDao().all()
+                },
+                load = { UsageDatabase.get(this@MainActivity).usageDao().all() },
                 label = { packageLabel(it) },
                 permission = { UsageCollector.hasPermission(this) }
             )
@@ -42,12 +48,32 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AppTimeScreen(onPermission: () -> Unit, onRefresh: () -> Unit, load: suspend () -> List<DailyUsage>, label: (String) -> String, permission: () -> Boolean) {
+fun AppTimeScreen(
+    onPermission: () -> Unit,
+    refresh: suspend () -> List<DailyUsage>,
+    load: suspend () -> List<DailyUsage>,
+    label: (String) -> String,
+    permission: () -> Boolean
+) {
     var rows by remember { mutableStateOf<List<DailyUsage>>(emptyList()) }
     var period by remember { mutableStateOf("Today") }
     var hasAccess by remember { mutableStateOf(permission()) }
     var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
     LaunchedEffect(Unit) { hasAccess = permission(); rows = load() }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasAccess = permission()
+                if (hasAccess) scope.launch { rows = load() }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
     val start = when (period) {
@@ -58,16 +84,20 @@ fun AppTimeScreen(onPermission: () -> Unit, onRefresh: () -> Unit, load: suspend
         else -> today
     }
     val totals = rows.filter { it.dayStart >= start }.groupBy { it.packageName }
-        .mapValues { (_, items) -> items.sumOf { it.usageMillis } }.toList().sortedByDescending { it.second }
+        .mapValues { (_, items) -> items.sumOf { it.usageMillis } }
+        .toList().sortedByDescending { it.second }
     val total = totals.sumOf { it.second }
+
     MaterialTheme {
         Scaffold(topBar = { TopAppBar(title = { Text("AppTime") }) }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(18.dp)) {
-                if (!hasAccess) Card {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Usage access needed", style = MaterialTheme.typography.titleMedium)
-                        Text("Allow AppTime in Android Usage Access settings to read app activity.")
-                        Button(onClick = onPermission) { Text("Grant usage access") }
+                if (!hasAccess) {
+                    Card {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Usage access needed", style = MaterialTheme.typography.titleMedium)
+                            Text("Allow AppTime in Android Usage Access settings to read app activity.")
+                            Button(onClick = onPermission) { Text("Grant usage access") }
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                 }
@@ -84,20 +114,28 @@ fun AppTimeScreen(onPermission: () -> Unit, onRefresh: () -> Unit, load: suspend
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Most used apps", style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.weight(1f))
-                    TextButton(enabled = !loading && hasAccess, onClick = { loading = true; onRefresh(); loading = false }) { Text("Refresh") }
+                    TextButton(enabled = !loading && hasAccess, onClick = {
+                        scope.launch {
+                            loading = true
+                            try { rows = refresh() } finally { loading = false }
+                        }
+                    }) { Text(if (loading) "Syncing…" else "Refresh") }
                 }
-                if (totals.isEmpty()) Text("No usage data saved for this period yet.", modifier = Modifier.padding(top = 18.dp))
-                else LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(totals, key = { it.first }) { item ->
-                        Column {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(label(item.first), modifier = Modifier.weight(1f))
-                                Text(formatDuration(item.second))
+                if (totals.isEmpty()) {
+                    Text("No usage data saved for this period yet.", modifier = Modifier.padding(top = 18.dp))
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(totals, key = { it.first }) { item ->
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(label(item.first), modifier = Modifier.weight(1f))
+                                    Text(formatDuration(item.second))
+                                }
+                                LinearProgressIndicator(
+                                    progress = { (item.second.toFloat() / totals.first().second.coerceAtLeast(1L)).coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
+                                )
                             }
-                            LinearProgressIndicator(
-                                progress = { (item.second.toFloat() / totals.first().second.coerceAtLeast(1L)).coerceIn(0f, 1f) },
-                                modifier = Modifier.fillMaxWidth().padding(top = 5.dp)
-                            )
                         }
                     }
                 }
@@ -107,6 +145,7 @@ fun AppTimeScreen(onPermission: () -> Unit, onRefresh: () -> Unit, load: suspend
         }
     }
 }
+
 fun formatDuration(ms: Long): String {
     val minutes = ms / 60_000
     val hours = minutes / 60
