@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -24,6 +26,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.work.*
 import com.realsens1.apptime.data.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -72,6 +76,10 @@ fun AppTimeScreen(
     var period by remember { mutableStateOf("Today") }
     var hasAccess by remember { mutableStateOf(permission()) }
     var loading by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
+    var timeFormat by remember { mutableStateOf(prefs.getString("time_format", "Smart") ?: "Smart") }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -99,11 +107,7 @@ fun AppTimeScreen(
         "All time" -> 0L
         else -> today
     }
-    val totals = rows.filter { it.dayStart >= start }
-        .groupBy { it.packageName }
-        .mapValues { (_, entries) -> entries.sumOf { it.usageMillis } }
-        .toList()
-        .sortedByDescending { it.second }
+    val totals by remember(rows, start) { derivedStateOf { rows.asSequence().filter { it.dayStart >= start }.groupBy { it.packageName }.map { (pkg, entries) -> pkg to entries.sumOf { it.usageMillis } }.sortedByDescending { it.second } } }
     val total = totals.sumOf { it.second }
     val topApp = totals.firstOrNull()
 
@@ -123,6 +127,7 @@ fun AppTimeScreen(
             topBar = {
                 TopAppBar(
                     title = { Text("AppTime", fontWeight = FontWeight.Bold) },
+                    actions = { TextButton(onClick = { showSettings = true }) { Text("Settings") } },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppBackground,
                         titleContentColor = Color(0xFFF3F5FF)
@@ -187,7 +192,7 @@ fun AppTimeScreen(
                                 color = Muted,
                                 fontWeight = FontWeight.SemiBold
                             )
-                            Text(formatDuration(total), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color(0xFFF4F5FF))
+                            Text(formatDuration(total, timeFormat), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Color(0xFFF4F5FF))
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text("${totals.size} apps tracked", color = Muted)
                                 if (topApp != null) Text("Top: ${label(topApp.first)}", color = Color(0xFF9EAEFF), maxLines = 1)
@@ -205,7 +210,7 @@ fun AppTimeScreen(
                         TextButton(enabled = !loading && hasAccess, onClick = {
                             scope.launch {
                                 loading = true
-                                try { rows = refresh() } finally { loading = false }
+                                try { rows = withContext(Dispatchers.IO) { refresh() } } finally { loading = false }
                             }
                         }) { Text(if (loading) "Syncing…" else "Refresh") }
                     }
@@ -228,7 +233,7 @@ fun AppTimeScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("${index + 1}", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
                                     Text(label(item.first), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    Text(formatDuration(item.second), color = Color(0xFFD9DFF4))
+                                    Text(formatDuration(item.second, timeFormat), color = Color(0xFFD9DFF4))
                                 }
                                 LinearProgressIndicator(
                                     progress = { fraction },
@@ -250,10 +255,44 @@ fun AppTimeScreen(
                 }
             }
         }
+        if (showSettings) {
+            AlertDialog(
+                onDismissRequest = { showSettings = false },
+                title = { Text("Settings") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Time display format", fontWeight = FontWeight.SemiBold)
+                        listOf("Smart", "Hours", "Minutes", "Seconds").forEach { option ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = timeFormat == option, onClick = {
+                                    timeFormat = option
+                                    prefs.edit().putString("time_format", option).apply()
+                                })
+                                Column {
+                                    Text(option)
+                                    Text(when (option) {
+                                        "Hours" -> "1 day = 24 hours"
+                                        "Minutes" -> "1 hour = 60 minutes"
+                                        "Seconds" -> "1 minute = 60 seconds"
+                                        else -> "Days, hours and minutes"
+                                    }, style = MaterialTheme.typography.bodySmall, color = Muted)
+                                }
+                            }
+                        }
+                        OutlinedButton(onClick = onPermission) { Text("Usage Access settings") }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
+            )
+        }
     }
 }
 
-fun formatDuration(ms: Long): String {
+fun formatDuration(ms: Long, format: String = "Smart"): String {
+    val safeMs = ms.coerceAtLeast(0L)
+    if (format == "Hours") return String.format(java.util.Locale.US, "%.2f hours", safeMs / 3_600_000.0)
+    if (format == "Minutes") return "${safeMs / 60_000} minutes"
+    if (format == "Seconds") return "${safeMs / 1_000} seconds"
     val minutes = ms / 60_000
     val days = minutes / (24 * 60)
     val hours = (minutes % (24 * 60)) / 60
