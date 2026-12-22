@@ -80,6 +80,23 @@ fun AppTimeScreen(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
     var timeFormat by remember { mutableStateOf(prefs.getString("time_format", "Smart") ?: "Smart") }
+    var accentChoice by remember { mutableStateOf(prefs.getString("accent", "Indigo") ?: "Indigo") }
+    var compactCards by remember { mutableStateOf(prefs.getBoolean("compact_cards", false)) }
+    var showWeekly by remember { mutableStateOf(prefs.getBoolean("show_weekly", true)) }
+    var sortMode by remember { mutableStateOf(prefs.getString("sort_mode", "Most used") ?: "Most used") }
+    var maxApps by remember { mutableStateOf(prefs.getString("max_apps", "All") ?: "All") }
+    var showPackages by remember { mutableStateOf(prefs.getBoolean("show_packages", false)) }
+    var showBars by remember { mutableStateOf(prefs.getBoolean("show_bars", true)) }
+    var autoRefresh by remember { mutableStateOf(prefs.getBoolean("auto_refresh", true)) }
+    var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
+    var animations by remember { mutableStateOf(prefs.getBoolean("animations", true)) }
+    val selectedAccent = when (accentChoice) {
+        "Emerald" -> Color(0xFF55D6A0)
+        "Rose" -> Color(0xFFFF7895)
+        "Amber" -> Color(0xFFFFBE55)
+        "Sky" -> Color(0xFF55C8F2)
+        else -> Accent
+    }
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -91,7 +108,7 @@ fun AppTimeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasAccess = permission()
-                if (hasAccess) scope.launch { rows = load() }
+                if (hasAccess && autoRefresh) scope.launch { rows = load() }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -109,11 +126,17 @@ fun AppTimeScreen(
     }
     val totals by remember(rows, start) { derivedStateOf { rows.asSequence().filter { it.dayStart >= start }.groupBy { it.packageName }.map { (pkg, entries) -> pkg to entries.sumOf { it.usageMillis } }.sortedByDescending { it.second } } }
     val total = totals.sumOf { it.second }
+    val sortedTotals = when (sortMode) {
+        "Least used" -> totals.sortedBy { it.second }
+        "A–Z" -> totals.sortedBy { label(it.first).lowercase() }
+        else -> totals
+    }
+    val visibleTotals = if (maxApps == "All") sortedTotals else sortedTotals.take(maxApps.toIntOrNull() ?: sortedTotals.size)
     val topApp = totals.firstOrNull()
 
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Accent,
+            primary = selectedAccent,
             secondary = Color(0xFF63D6C5),
             background = AppBackground,
             surface = Panel,
@@ -202,7 +225,7 @@ fun AppTimeScreen(
                 }
 
                 item {
-                    WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat)
+                    if (showWeekly) WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat)
                 }
 
                 item {
@@ -220,29 +243,32 @@ fun AppTimeScreen(
                     }
                 }
 
-                if (totals.isEmpty()) {
+                if (visibleTotals.isEmpty()) {
                     item {
                         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                             Text("No usage data saved for this period yet.", modifier = Modifier.padding(18.dp), color = Muted)
                         }
                     }
                 } else {
-                    itemsIndexed(totals, key = { _, item -> item.first }) { index, item ->
-                        val fraction = (item.second.toFloat() / totals.first().second.coerceAtLeast(1L)).coerceIn(0f, 1f)
-                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                    itemsIndexed(visibleTotals, key = { _, item -> item.first }) { index, item ->
+                        val fraction = (item.second.toFloat() / (totals.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f)
+                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(if (compactCards) 13.dp else 20.dp)) {
                             Column(
-                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
-                                verticalArrangement = Arrangement.spacedBy(9.dp)
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compactCards) 9.dp else 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (compactCards) 5.dp else 9.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("${index + 1}", color = Accent, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
-                                    Text(label(item.first), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("${index + 1}", color = selectedAccent, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                                    Column(Modifier.weight(1f)) {
+                                        Text(label(item.first), fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        if (showPackages) Text(item.first, style = MaterialTheme.typography.labelSmall, color = Muted, maxLines = 1)
+                                    }
                                     Text(formatDuration(item.second, timeFormat), color = Color(0xFFD9DFF4))
                                 }
-                                LinearProgressIndicator(
+                                if (showBars) LinearProgressIndicator(
                                     progress = { fraction },
                                     modifier = Modifier.fillMaxWidth().height(7.dp),
-                                    color = Accent,
+                                    color = selectedAccent,
                                     trackColor = Color(0xFF29334D)
                                 )
                             }
@@ -260,33 +286,37 @@ fun AppTimeScreen(
             }
         }
         if (showSettings) {
-            AlertDialog(
-                onDismissRequest = { showSettings = false },
-                title = { Text("Settings") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Time display format", fontWeight = FontWeight.SemiBold)
-                        listOf("Smart", "Hours", "Minutes", "Seconds").forEach { option ->
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(selected = timeFormat == option, onClick = {
-                                    timeFormat = option
-                                    prefs.edit().putString("time_format", option).apply()
-                                })
-                                Column {
-                                    Text(option)
-                                    Text(when (option) {
-                                        "Hours" -> "1 day = 24 hours"
-                                        "Minutes" -> "1 hour = 60 minutes"
-                                        "Seconds" -> "1 minute = 60 seconds"
-                                        else -> "Days, hours and minutes"
-                                    }, style = MaterialTheme.typography.bodySmall, color = Muted)
-                                }
-                            }
-                        }
-                        OutlinedButton(onClick = onPermission) { Text("Usage Access settings") }
-                    }
+            AppTimeSettingsDialog(
+                initial = AppTimeSettings(timeFormat, accentChoice, compactCards, showWeekly, sortMode, maxApps, showPackages, showBars, autoRefresh, haptics, animations),
+                onDismiss = { showSettings = false },
+                onSave = { value ->
+                    timeFormat = value.timeFormat
+                    accentChoice = value.accent
+                    compactCards = value.compactCards
+                    showWeekly = value.showWeekly
+                    sortMode = value.sortMode
+                    maxApps = value.maxApps
+                    showPackages = value.showPackages
+                    showBars = value.showBars
+                    autoRefresh = value.autoRefresh
+                    haptics = value.haptics
+                    animations = value.animations
+                    prefs.edit()
+                        .putString("time_format", value.timeFormat)
+                        .putString("accent", value.accent)
+                        .putBoolean("compact_cards", value.compactCards)
+                        .putBoolean("show_weekly", value.showWeekly)
+                        .putString("sort_mode", value.sortMode)
+                        .putString("max_apps", value.maxApps)
+                        .putBoolean("show_packages", value.showPackages)
+                        .putBoolean("show_bars", value.showBars)
+                        .putBoolean("auto_refresh", value.autoRefresh)
+                        .putBoolean("haptics", value.haptics)
+                        .putBoolean("animations", value.animations)
+                        .apply()
+                    showSettings = false
                 },
-                confirmButton = { TextButton(onClick = { showSettings = false }) { Text("Done") } }
+                onPermission = onPermission
             )
         }
     }
