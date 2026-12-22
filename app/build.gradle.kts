@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.realsens1.apptime"
     compileSdk = 35
-    defaultConfig { applicationId = "com.realsens1.apptime"; minSdk = 26; targetSdk = 35; versionCode = 3; versionName = "1.2.0" }
+    defaultConfig { applicationId = "com.realsens1.apptime"; minSdk = 26; targetSdk = 35; versionCode = 4; versionName = "1.3.0" }
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
