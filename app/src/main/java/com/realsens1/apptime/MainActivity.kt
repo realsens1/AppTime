@@ -218,7 +218,7 @@ fun AppTimeScreen(
                                 onClick = { period = option },
                                 label = { Text(option) },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Accent,
+                                    selectedContainerColor = selectedAccent,
                                     selectedLabelColor = Color(0xFF10162A),
                                     labelColor = Color(0xFFD7DDF0)
                                 )
