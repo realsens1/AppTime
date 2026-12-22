@@ -49,7 +49,7 @@ fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, time
     val weekdayAverage = if (weekdays.isEmpty()) 0L else weekdays.sum() / weekdays.size
     val weekendAverage = if (weekends.isEmpty()) 0L else weekends.sum() / weekends.size
     val maxValue = (dailyTotals.values.maxOrNull() ?: 0L).coerceAtLeast(1L)
-    val mostActive = dailyTotals.maxByOrNull { it.value }
+    val mostActive = dailyTotals.maxByOrNull { it.value }?.takeIf { it.value > 0L }
     val quietest = dailyTotals.filterValues { it > 0L }.minByOrNull { it.value }
     val accent = MaterialTheme.colorScheme.primary
 
