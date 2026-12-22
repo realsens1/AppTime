@@ -202,6 +202,10 @@ fun AppTimeScreen(
                 }
 
                 item {
+                    WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat)
+                }
+
+                item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("App breakdown", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
