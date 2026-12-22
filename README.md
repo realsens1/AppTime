@@ -3,7 +3,7 @@ An offline-first Android app usage tracker.
 
 ## Features
 - Daily, weekly, monthly, yearly, and all-time usage totals
-- Per-app usage rankings
+- Per-app usage rankings\n- Weekly insights with a seven-day chart, most/least active days, weekday/weekend averages, and per-day app breakdown
 - Configurable time display: smart, hours, minutes, or seconds
 - Local Room database that survives restarts
 - Background synchronization
@@ -20,7 +20,7 @@ An offline-first Android app usage tracker.
 Android controls UsageStats retention. AppTime can only import history the operating system still exposes. It cannot recover records Android has already deleted. Imported records are stored locally from then on.
 
 ## Build
-GitHub Actions builds the APK on every push to main and publishes the AppTime 1.3.0 release.
+GitHub Actions builds an APK on pushes to main. Versioned releases are published only when a `v*` tag is pushed, so older releases are not overwritten.
 
 ## Stack
 Kotlin, Jetpack Compose, Android UsageStatsManager, Room, WorkManager. Minimum Android 8.0 (API 26); targets Android 15 (API 35).
