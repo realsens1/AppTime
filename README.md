@@ -4,6 +4,9 @@ An offline-first Android app usage tracker.
 ## Features
 - Daily, weekly, monthly, yearly, and all-time usage totals
 - Per-app usage rankings\n- Weekly insights with a seven-day chart, most/least active days, weekday/weekend averages, and per-day app breakdown
+- Customizable accent colors and compact or spacious app cards
+- Ten additional settings for dashboard visibility, sorting, app limits, labels, progress bars, refresh behavior, haptics, and animations
+- Quick navigation between overview, weekly insights, and app breakdown
 - Configurable time display: smart, hours, minutes, or seconds
 - Local Room database that survives restarts
 - Background synchronization
