@@ -20,6 +20,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, timeFormat: String) {
@@ -44,6 +45,10 @@ fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, time
     }
     val total = dailyTotals.values.sum()
     val average = total / 7L
+    val previousStart = today.minusDays(13).atStartOfDay(zone).toInstant().toEpochMilli()
+    val previousEnd = today.minusDays(6).atStartOfDay(zone).toInstant().toEpochMilli()
+    val previousTotal = rows.filter { it.dayStart >= previousStart && it.dayStart < previousEnd }.sumOf { it.usageMillis }
+    val weekChange = if (previousTotal > 0L) ((total - previousTotal).toDouble() / previousTotal * 100.0).roundToInt() else null
     val weekdays = days.filter { it.dayOfWeek.value <= 5 }.mapNotNull { dailyTotals[it] }
     val weekends = days.filter { it.dayOfWeek.value >= 6 }.mapNotNull { dailyTotals[it] }
     val weekdayAverage = if (weekdays.isEmpty()) 0L else weekdays.sum() / weekdays.size
@@ -63,6 +68,16 @@ fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, time
                 Text("LAST 7 DAYS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                 Text(formatDuration(total, timeFormat), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
                 Text("Average ${formatDuration(average, timeFormat)} per day", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    when {
+                        weekChange == null -> "Previous-week comparison appears once older records are available."
+                        weekChange > 0 -> "${weekChange}% more screen time than the previous 7 days"
+                        weekChange < 0 -> "${-weekChange}% less screen time than the previous 7 days"
+                        else -> "Same screen time as the previous 7 days"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Canvas(Modifier.fillMaxWidth().height(116.dp)) {
                     val gap = 10.dp.toPx()
                     val barWidth = ((size.width - gap * (days.size - 1)) / days.size).coerceAtLeast(2f)
