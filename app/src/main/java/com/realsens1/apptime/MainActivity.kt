@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +19,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -98,13 +101,15 @@ fun AppTimeScreen(
         else -> Accent
     }
     val scope = rememberCoroutineScope()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(Unit) {
         hasAccess = permission()
         rows = load()
     }
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, autoRefresh) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasAccess = permission()
@@ -159,6 +164,7 @@ fun AppTimeScreen(
             }
         ) { padding ->
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -178,6 +184,25 @@ fun AppTimeScreen(
                                 Text("Allow AppTime in Android Usage Access settings to read app activity.")
                                 Button(onClick = onPermission) { Text("Grant access") }
                             }
+                        }
+                    }
+                }
+
+                item {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Overview", "Weekly", "Apps").forEach { destination ->
+                            AssistChip(
+                                onClick = {
+                                    if (haptics) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    val target = when (destination) {
+                                        "Weekly" -> if (hasAccess) 4 else 5
+                                        "Apps" -> if (showWeekly) { if (hasAccess) 5 else 6 } else { if (hasAccess) 4 else 5 }
+                                        else -> 0
+                                    }
+                                    scope.launch { listState.animateScrollToItem(target.coerceAtMost(listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)) }
+                                },
+                                label = { Text(destination) }
+                            )
                         }
                     }
                 }
@@ -252,7 +277,7 @@ fun AppTimeScreen(
                 } else {
                     itemsIndexed(visibleTotals, key = { _, item -> item.first }) { index, item ->
                         val fraction = (item.second.toFloat() / (totals.maxOfOrNull { it.second } ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f)
-                        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(if (compactCards) 13.dp else 20.dp)) {
+                        Card(modifier = if (animations) Modifier.animateContentSize() else Modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(if (compactCards) 13.dp else 20.dp)) {
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (compactCards) 9.dp else 14.dp),
                                 verticalArrangement = Arrangement.spacedBy(if (compactCards) 5.dp else 9.dp)
