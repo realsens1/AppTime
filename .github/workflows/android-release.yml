@@ -41,6 +41,6 @@ jobs:
             AppTime release ${{ github.ref_name }}.
             Install the APK, grant Usage Access, and refresh to import available Android usage history.
           files: AppTime-${{ github.ref_name }}-debug.apk
-          make_latest: true
+          make_latest: false
           prerelease: false
           fail_on_unmatched_files: true
