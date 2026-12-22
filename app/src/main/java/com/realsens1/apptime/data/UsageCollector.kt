@@ -3,6 +3,8 @@ import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Process
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 object UsageCollector {
@@ -11,8 +13,8 @@ object UsageCollector {
         @Suppress("DEPRECATION")
         return appOps.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), context.packageName) == AppOpsManager.MODE_ALLOWED
     }
-    suspend fun importHistory(context: Context) {
-        if (!hasPermission(context)) return
+    suspend fun importHistory(context: Context) = withContext(Dispatchers.IO) {
+        if (!hasPermission(context)) return@withContext
         val dao = UsageDatabase.get(context).usageDao()
         val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val zone = ZoneId.systemDefault()
