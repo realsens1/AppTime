@@ -3,6 +3,7 @@ package com.realsens1.apptime
 import android.content.Intent
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.util.LruCache
 import android.os.Handler
 import android.os.Looper
 import android.view.HapticFeedbackConstants
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -639,23 +641,29 @@ private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: 
     }
 }
 
-@Composable
-private fun AppIcon(pkg: String, name: String, accent: Color) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val iconBitmap = remember(pkg) {
-        try {
-            val drawable = context.packageManager.getApplicationIcon(pkg)
-            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 96
-            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 96
-            val bitmap = Bitmap.createBitmap(width.coerceAtMost(256), height.coerceAtMost(256), Bitmap.Config.ARGB_8888)
+private object AppIconCache {
+    private val icons = object : LruCache<String, ImageBitmap>(48) {}
+    fun get(context: android.content.Context, packageName: String): ImageBitmap? {
+        icons.get(packageName)?.let { return it }
+        val image = try {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val width = (drawable.intrinsicWidth.takeIf { it > 0 } ?: 96).coerceAtMost(192)
+            val height = (drawable.intrinsicHeight.takeIf { it > 0 } ?: 96).coerceAtMost(192)
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = AndroidCanvas(bitmap)
             drawable.setBounds(0, 0, canvas.width, canvas.height)
             drawable.draw(canvas)
             bitmap.asImageBitmap()
-        } catch (_: Exception) {
-            null
-        }
+        } catch (_: Exception) { null }
+        if (image != null) icons.put(packageName, image)
+        return image
     }
+}
+
+@Composable
+private fun AppIcon(pkg: String, name: String, accent: Color) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val iconBitmap = remember(pkg) { AppIconCache.get(context, pkg) }
     if (iconBitmap != null) {
         Image(
             bitmap = iconBitmap,
