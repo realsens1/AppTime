@@ -396,6 +396,7 @@ private fun pageGlyph(page: Page): String = when (page) {
     Page.INSIGHTS -> "▥"
     Page.APPS -> "▦"
     Page.HISTORY -> "◷"
+    Page.SETTINGS -> "⚙"
 }
 
 @Composable
