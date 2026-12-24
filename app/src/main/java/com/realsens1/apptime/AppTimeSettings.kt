@@ -22,7 +22,9 @@ data class AppTimeSettings(
     val showBars: Boolean = true,
     val autoRefresh: Boolean = true,
     val haptics: Boolean = true,
-    val animations: Boolean = true
+    val animations: Boolean = true,
+    val soundEffects: Boolean = false,
+    val dailyGoalMinutes: Int = 240
 )
 
 @Composable
@@ -50,10 +52,14 @@ fun AppTimeSettingsDialog(
                 ChoiceSetting("Apps to display", value.maxApps, listOf("10", "20", "50", "All")) { value = value.copy(maxApps = it) }
                 SwitchSetting("Show package names", "Display Android package IDs under app names", value.showPackages) { value = value.copy(showPackages = it) }
                 SwitchSetting("Usage progress bars", "Show relative usage bars for each app", value.showBars) { value = value.copy(showBars = it) }
-                Text("BEHAVIOR", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                SwitchSetting("Refresh when returning", "Update usage data when AppTime resumes", value.autoRefresh) { value = value.copy(autoRefresh = it) }
+                Text("DAILY GOAL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("Daily screen-time goal: ${value.dailyGoalMinutes} minutes", fontWeight = FontWeight.SemiBold)
+                Slider(value = value.dailyGoalMinutes.toFloat(), onValueChange = { value = value.copy(dailyGoalMinutes = it.toInt()) }, valueRange = 30f..720f, steps = 22)
+                Text("BEHAVIOR & FEEDBACK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                SwitchSetting("Automatic live refresh", "Update today's usage while AppTime is open", value.autoRefresh) { value = value.copy(autoRefresh = it) }
                 SwitchSetting("Haptic feedback", "Enable tactile feedback where supported", value.haptics) { value = value.copy(haptics = it) }
                 SwitchSetting("Animations", "Use animated interface transitions", value.animations) { value = value.copy(animations = it) }
+                SwitchSetting("Sound effects", "Play subtle sounds for selected interactions", value.soundEffects) { value = value.copy(soundEffects = it) }
                 Text("TIME DISPLAY", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 ChoiceSetting("Time format", value.timeFormat, listOf("Smart", "Hours", "Minutes", "Seconds")) { value = value.copy(timeFormat = it) }
                 OutlinedButton(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Open Usage Access settings") }
@@ -71,11 +77,7 @@ private fun ChoiceSetting(title: String, selected: String, options: List<String>
         Text(title, fontWeight = FontWeight.SemiBold)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEach { option ->
-                FilterChip(
-                    selected = selected == option,
-                    onClick = { onSelect(option) },
-                    label = { Text(option) }
-                )
+                FilterChip(selected = selected == option, onClick = { onSelect(option) }, label = { Text(option) })
             }
         }
     }
