@@ -175,8 +175,8 @@ fun AppTimeScreen(
         "A–Z" -> totals.sortedBy { label(it.first).lowercase(Locale.getDefault()) }
         else -> totals.sortedByDescending { it.second }
     }
-    val limited = if (maxApps == "All") sorted else sorted.take(maxApps.toIntOrNull() ?: sorted.size)
-    val shown = remember(limited, appSearch) { limited.filter { label(it.first).contains(appSearch, ignoreCase = true) || it.first.contains(appSearch, ignoreCase = true) } }
+    val searched = remember(sorted, appSearch) { sorted.filter { label(it.first).contains(appSearch, ignoreCase = true) || it.first.contains(appSearch, ignoreCase = true) } }
+    val shown = if (maxApps == "All") searched else searched.take(maxApps.toIntOrNull() ?: searched.size)
     val total = totals.sumOf { it.second }
     val daily = remember(filtered) {
         filtered.groupBy { it.dayStart }.mapValues { it.value.sumOf { item -> item.usageMillis } }.toSortedMap()
