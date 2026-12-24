@@ -31,6 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.Lifecycle.State
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.work.*
 import com.realsens1.apptime.data.*
@@ -123,13 +125,18 @@ fun AppTimeScreen(
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(Unit) { hasAccess = permission(); rows = load() }
-    // Poll only while the screen is visible. This uses the lightweight current-day
-    // snapshot instead of re-importing the entire history every second.
-    LaunchedEffect(hasAccess) {
-        if (hasAccess) {
-            while (true) {
-                delay(1_000)
-                rows = liveRefresh()
+    // Poll only while the activity is STARTED. Refresh only today's snapshot,
+    // then merge it with locally saved history without reloading the full database.
+    LaunchedEffect(hasAccess, autoRefresh, lifecycle) {
+        if (hasAccess && autoRefresh) {
+            lifecycle.lifecycle.repeatOnLifecycle(State.STARTED) {
+                while (true) {
+                    delay(1_000)
+                    val todayStart = LocalDate.now(ZoneId.systemDefault())
+                        .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    val todayRows = liveRefresh()
+                    rows = rows.filterNot { it.dayStart == todayStart } + todayRows
+                }
             }
         }
     }
