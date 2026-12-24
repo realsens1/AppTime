@@ -337,16 +337,26 @@ fun AppTimeScreen(
                             }
                         }
                         Page.SETTINGS -> {
-                            item { SectionTitle("Settings", "Personalize your AppTime experience") }
+                            item { SectionTitle("Your AppTime", "Tune the experience to your preferences") }
                             item {
-                                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Text("Appearance, behavior and data", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                        Text("Customize accent colors, app list density, usage display, refresh behavior, haptics and animations.", color = Muted)
-                                        Button(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Open all settings") }
-                                        OutlinedButton(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Usage Access permission") }
-                                    }
-                                }
+                                AppTimeSettingsPanel(
+                                    value = AppTimeSettings(timeFormat, accentName, compact, weekly, sorting, maxApps, packages, bars, autoRefresh, haptics, animations, soundEffects, dailyGoalMinutes),
+                                    onChange = { v ->
+                                        timeFormat = v.timeFormat; accentName = v.accent; compact = v.compactCards
+                                        weekly = v.showWeekly; sorting = v.sortMode; maxApps = v.maxApps
+                                        packages = v.showPackages; bars = v.showBars; autoRefresh = v.autoRefresh
+                                        haptics = v.haptics; animations = v.animations
+                                        soundEffects = v.soundEffects; dailyGoalMinutes = v.dailyGoalMinutes
+                                        prefs.edit().putString("time_format", v.timeFormat).putString("accent", v.accent)
+                                            .putBoolean("compact_cards", v.compactCards).putBoolean("show_weekly", v.showWeekly)
+                                            .putString("sort_mode", v.sortMode).putString("max_apps", v.maxApps)
+                                            .putBoolean("show_packages", v.showPackages).putBoolean("show_bars", v.showBars)
+                                            .putBoolean("auto_refresh", v.autoRefresh).putBoolean("haptics", v.haptics)
+                                            .putBoolean("animations", v.animations).putBoolean("sound_effects", v.soundEffects)
+                                            .putInt("daily_goal_minutes", v.dailyGoalMinutes).apply()
+                                    },
+                                    onPermission = onPermission
+                                )
                             }
                         }
                         Page.HISTORY -> {
