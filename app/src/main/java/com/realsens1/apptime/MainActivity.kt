@@ -167,9 +167,16 @@ fun AppTimeScreen(
         }
     }
     val lifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(Unit) { hasAccess = permission(); rows = if (hasAccess) refresh() else load() }
-    // Poll only while the activity is STARTED. Refresh only today's snapshot,
-    // then merge it with locally saved history without reloading the full database.
+    LaunchedEffect(Unit) {
+        hasAccess = permission()
+        rows = load()
+        if (hasAccess && !prefs.getBoolean("history_imported", false)) {
+            rows = refresh()
+            prefs.edit().putBoolean("history_imported", true).apply()
+        }
+    }
+    // Poll only while the activity is STARTED. Refresh today's snapshot,
+    // then merge it with saved history without reloading the full database.
     LaunchedEffect(hasAccess, lifecycle) {
         if (hasAccess) {
             lifecycle.lifecycle.repeatOnLifecycle(State.STARTED) {
@@ -189,7 +196,7 @@ fun AppTimeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasAccess = permission()
-                if (hasAccess) scope.launch { rows = refresh() }
+                if (hasAccess) scope.launch { rows = load() }
             }
         }
         lifecycle.lifecycle.addObserver(observer)
