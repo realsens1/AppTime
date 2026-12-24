@@ -339,13 +339,13 @@ fun AppTimeScreen(
                             item { SectionTitle("Most-used apps", "Your top apps in this period") { page = Page.APPS } }
                             if (shown.isEmpty()) item { EmptyState("No usage data yet", "Grant Usage Access, then refresh to import the records Android still has available.") }
                             items(shown.take(5), key = { it.first }) { app ->
-                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { performUiFeedback(); selectedPackage = app.first }
+                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat, compact) { performUiFeedback(); selectedPackage = app.first }
                             }
                             item { Text("Usage records are stored on this device. Android controls how far back its history is available.", color = Muted, style = MaterialTheme.typography.bodySmall) }
                         }
                         Page.INSIGHTS -> {
                             item { PeriodChips(period) { period = it } }
-                            item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat) }
+                            item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat, animations = animations) }
                             item { RecentTrend(daily, accent, timeFormat) }
                             item { CategoryBreakdown(totals, total, accent, timeFormat) }
                         }
@@ -365,7 +365,7 @@ fun AppTimeScreen(
                             }
                             if (shown.isEmpty()) item { EmptyState("Nothing to rank yet", "Your app list appears after usage records are imported.") }
                             items(shown, key = { it.first }) { app ->
-                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { selectedPackage = app.first }
+                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat, compact) { performUiFeedback(); selectedPackage = app.first }
                             }
                         }
                         Page.SETTINGS -> {
@@ -471,7 +471,7 @@ private fun categoryForPackage(packageName: String): String {
 }
 
 @Composable
-private fun CategoryBreakdown(apps: List<Pair<String, Long>>, total: Long, accent: Color) {
+private fun CategoryBreakdown(apps: List<Pair<String, Long>>, total: Long, accent: Color, format: String) {
     val categories = remember(apps) {
         apps.groupBy { categoryForPackage(it.first) }
             .mapValues { entry -> entry.value.sumOf { it.second } }
@@ -487,7 +487,7 @@ private fun CategoryBreakdown(apps: List<Pair<String, Long>>, total: Long, accen
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(name, fontWeight = FontWeight.SemiBold)
-                        Text(formatDuration(millis), color = accent, fontWeight = FontWeight.SemiBold)
+                        Text(formatDuration(millis, format), color = accent, fontWeight = FontWeight.SemiBold)
                     }
                     LinearProgressIndicator(
                         progress = { (millis.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f) },
@@ -578,9 +578,9 @@ private fun EmptyState(title: String, detail: String) {
 }
 
 @Composable
-private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: Color, showPackage: Boolean, showBar: Boolean, format: String, onClick: () -> Unit) {
+private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: Color, showPackage: Boolean, showBar: Boolean, format: String, compact: Boolean, onClick: () -> Unit) {
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().padding(if (compact) 11.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AppIcon(pkg = pkg, name = name, accent = accent)
                 Spacer(Modifier.width(12.dp))
