@@ -9,6 +9,8 @@ import android.view.HapticFeedbackConstants
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
@@ -137,6 +139,18 @@ fun AppTimeScreen(
         else -> Color(0xFF8B9CFF)
     }
     val scope = rememberCoroutineScope()
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        if (uri != null) scope.launch(Dispatchers.IO) {
+            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                writer.appendLine("date,package_name,usage_millis")
+                rows.sortedBy { it.dayStart }.forEach { row ->
+                    val dateText = java.time.Instant.ofEpochMilli(row.dayStart).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                    val escapedPackage = "\"" + row.packageName.replace("\"", "\"\"") + "\""
+                    writer.appendLine("$dateText,$escapedPackage,${row.usageMillis}")
+                }
+            }
+        }
+    }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(Unit) { hasAccess = permission(); rows = load() }
     // Poll only while the activity is STARTED. Refresh only today's snapshot,
@@ -363,7 +377,8 @@ fun AppTimeScreen(
                                             .putBoolean("animations", v.animations).putBoolean("sound_effects", v.soundEffects)
                                             .putInt("daily_goal_minutes", v.dailyGoalMinutes).apply()
                                     },
-                                    onPermission = onPermission
+                                    onPermission = onPermission,
+                                    onExport = { exportLauncher.launch("apptime-usage.csv") }
                                 )
                             }
                         }
