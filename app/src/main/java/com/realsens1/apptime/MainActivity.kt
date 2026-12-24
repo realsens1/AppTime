@@ -174,7 +174,9 @@ fun AppTimeScreen(
                     val todayStart = LocalDate.now(ZoneId.systemDefault())
                         .atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     val todayRows = liveRefresh()
-                    rows = rows.filterNot { it.dayStart == todayStart } + todayRows
+                    if (todayRows.isNotEmpty()) {
+                        rows = rows.filterNot { it.dayStart == todayStart } + todayRows
+                    }
                 }
             }
         }
