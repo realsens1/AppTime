@@ -14,6 +14,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -285,6 +290,11 @@ fun AppTimeScreen(
                     }
                 }
             ) { inset ->
+                AnimatedContent(
+                    targetState = page,
+                    transitionSpec = { fadeIn(tween(190)) togetherWith fadeOut(tween(130)) },
+                    label = "pageTransition"
+                ) { activePage ->
                 LazyColumn(
                     Modifier.fillMaxSize().padding(inset),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
@@ -299,7 +309,7 @@ fun AppTimeScreen(
                             }
                         }
                     }
-                    when (page) {
+                    when (activePage) {
                         Page.HOME -> {
                             item { PeriodChips(period) { period = it } }
                             item {
@@ -403,6 +413,7 @@ fun AppTimeScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
