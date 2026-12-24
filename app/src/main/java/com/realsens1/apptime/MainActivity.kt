@@ -36,6 +36,7 @@ import androidx.work.*
 import com.realsens1.apptime.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
                 label = { pkg -> try {
                     packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
                 } catch (_: Exception) { pkg } },
+                liveRefresh = { UsageCollector.refreshToday(this@MainActivity) },
                 permission = { UsageCollector.hasPermission(this) }
             )
         }
@@ -76,7 +78,8 @@ private enum class Page(val title: String, val subtitle: String) {
     HOME("Overview", "Your screen time, made clear"),
     INSIGHTS("Insights", "Understand your weekly patterns"),
     APPS("Apps", "Your most-used apps"),
-    HISTORY("History", "A timeline of your activity")
+    HISTORY("History", "A timeline of your activity"),
+    SETTINGS("Settings", "Make AppTime yours")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -85,6 +88,7 @@ fun AppTimeScreen(
     onPermission: () -> Unit,
     refresh: suspend () -> List<DailyUsage>,
     load: suspend () -> List<DailyUsage>,
+    liveRefresh: suspend () -> List<DailyUsage>,
     label: (String) -> String,
     permission: () -> Boolean
 ) {
@@ -119,6 +123,16 @@ fun AppTimeScreen(
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(Unit) { hasAccess = permission(); rows = load() }
+    // Poll only while the screen is visible. This uses the lightweight current-day
+    // snapshot instead of re-importing the entire history every second.
+    LaunchedEffect(hasAccess) {
+        if (hasAccess) {
+            while (true) {
+                delay(1_000)
+                rows = liveRefresh()
+            }
+        }
+    }
     DisposableEffect(lifecycle, autoRefresh) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -293,6 +307,19 @@ fun AppTimeScreen(
                             if (shown.isEmpty()) item { EmptyState("Nothing to rank yet", "Your app list appears after usage records are imported.") }
                             items(shown, key = { it.first }) { app ->
                                 AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { selectedPackage = app.first }
+                            }
+                        }
+                        Page.SETTINGS -> {
+                            item { SectionTitle("Settings", "Personalize your AppTime experience") }
+                            item {
+                                Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Text("Appearance, behavior and data", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                        Text("Customize accent colors, app list density, usage display, refresh behavior, haptics and animations.", color = Muted)
+                                        Button(onClick = { settingsOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Open all settings") }
+                                        OutlinedButton(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Usage Access permission") }
+                                    }
+                                }
                             }
                         }
                         Page.HISTORY -> {
