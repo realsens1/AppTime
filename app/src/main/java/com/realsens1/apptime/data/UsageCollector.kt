@@ -34,7 +34,7 @@ object UsageCollector {
             .map { (pkg, entries) -> DailyUsage(start, pkg, entries.sumOf { it.totalTimeInForeground }) }
         val dao = UsageDatabase.get(context).usageDao()
         if (rows.isNotEmpty()) dao.insertAll(rows)
-        dao.all()
+        rows
     }
 
     /**
