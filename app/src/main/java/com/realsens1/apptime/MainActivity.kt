@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Handler
 import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -31,6 +32,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -107,6 +109,11 @@ fun AppTimeScreen(
     var selectedPackage by remember { mutableStateOf<String?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val context = androidx.compose.ui.platform.LocalContext.current
+    val localView = LocalView.current
+    val performUiFeedback: () -> Unit = {
+        if (haptics) localView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        playUiSound(soundEffects)
+    }
     val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
     var timeFormat by remember { mutableStateOf(prefs.getString("time_format", "Smart") ?: "Smart") }
     var accentName by remember { mutableStateOf(prefs.getString("accent", "Indigo") ?: "Indigo") }
@@ -203,7 +210,7 @@ fun AppTimeScreen(
                         NavigationDrawerItem(
                             label = { Text(target.title) },
                             selected = page == target,
-                            onClick = { playUiSound(soundEffects); page = target; scope.launch { drawerState.close() } },
+                            onClick = { performUiFeedback(); page = target; scope.launch { drawerState.close() } },
                             icon = { Text(pageGlyph(target), color = if (page == target) accent else Muted) },
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                             colors = NavigationDrawerItemDefaults.colors(
@@ -251,7 +258,7 @@ fun AppTimeScreen(
                     NavigationBar(containerColor = Panel) {
                         Page.values().forEach { target ->
                             NavigationBarItem(
-                                selected = page == target, onClick = { playUiSound(soundEffects); page = target },
+                                selected = page == target, onClick = { performUiFeedback(); page = target },
                                 icon = { Text(pageGlyph(target), style = MaterialTheme.typography.titleLarge) },
                                 label = { Text(target.title) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -308,7 +315,7 @@ fun AppTimeScreen(
                             item { SectionTitle("Most-used apps", "Your top apps in this period") { page = Page.APPS } }
                             if (shown.isEmpty()) item { EmptyState("No usage data yet", "Grant Usage Access, then refresh to import the records Android still has available.") }
                             items(shown.take(5), key = { it.first }) { app ->
-                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { selectedPackage = app.first }
+                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { performUiFeedback(); selectedPackage = app.first }
                             }
                             item { Text("Usage records are stored on this device. Android controls how far back its history is available.", color = Muted, style = MaterialTheme.typography.bodySmall) }
                         }
