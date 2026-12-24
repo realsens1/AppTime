@@ -323,6 +323,7 @@ fun AppTimeScreen(
                             item { PeriodChips(period) { period = it } }
                             item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat) }
                             item { RecentTrend(daily, accent, timeFormat) }
+                            item { CategoryBreakdown(totals, total, accent, timeFormat) }
                         }
                         Page.APPS -> {
                             item { PeriodChips(period) { period = it } }
@@ -426,6 +427,49 @@ fun AppTimeScreen(
                 },
                 confirmButton = { TextButton(onClick = { selectedPackage = null }) { Text("Close") } }
             )
+        }
+    }
+}
+
+private fun categoryForPackage(packageName: String): String {
+    val p = packageName.lowercase(Locale.ROOT)
+    return when {
+        listOf("youtube", "netflix", "tiktok", "spotify", "primevideo", "disney").any { it in p } -> "Entertainment"
+        listOf("instagram", "facebook", "snapchat", "twitter", "reddit", "telegram").any { it in p } -> "Social"
+        listOf("game", "roblox", "minecraft", "supercell", "pubg", "mobilelegends", "activision").any { it in p } -> "Games"
+        listOf("chrome", "browser", "firefox", "brave").any { it in p } -> "Browsing"
+        listOf("gmail", "outlook", "docs", "drive", "office", "calendar").any { it in p } -> "Productivity"
+        listOf("phone", "messaging", "whatsapp", "dialer", "contacts").any { it in p } -> "Communication"
+        else -> "Other"
+    }
+}
+
+@Composable
+private fun CategoryBreakdown(apps: List<Pair<String, Long>>, total: Long, accent: Color) {
+    val categories = remember(apps) {
+        apps.groupBy { categoryForPackage(it.first) }
+            .mapValues { entry -> entry.value.sumOf { it.second } }
+            .toList().sortedByDescending { it.second }
+    }
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Usage by category", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("An estimated grouping based on app identity", color = Muted, style = MaterialTheme.typography.bodySmall)
+            if (categories.isEmpty()) {
+                Text("Category insights appear when usage is available.", color = Muted)
+            } else categories.forEach { (name, millis) ->
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(name, fontWeight = FontWeight.SemiBold)
+                        Text(formatDuration(millis), color = accent, fontWeight = FontWeight.SemiBold)
+                    }
+                    LinearProgressIndicator(
+                        progress = { (millis.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(6.dp),
+                        color = accent, trackColor = PanelRaised
+                    )
+                }
+            }
         }
     }
 }
