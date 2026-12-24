@@ -300,7 +300,10 @@ fun AppTimeScreen(
             ) { inset ->
                 AnimatedContent(
                     targetState = page,
-                    transitionSpec = { fadeIn(tween(190)) togetherWith fadeOut(tween(130)) },
+                    transitionSpec = {
+                        if (animations) fadeIn(tween(190)) togetherWith fadeOut(tween(130))
+                        else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    },
                     label = "pageTransition"
                 ) { activePage ->
                 LazyColumn(
