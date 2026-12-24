@@ -1,6 +1,10 @@
 package com.realsens1.apptime
 
 import android.content.Intent
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.os.Handler
+import android.os.Looper
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -115,6 +119,9 @@ fun AppTimeScreen(
     var autoRefresh by remember { mutableStateOf(prefs.getBoolean("auto_refresh", true)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var animations by remember { mutableStateOf(prefs.getBoolean("animations", true)) }
+    var soundEffects by remember { mutableStateOf(prefs.getBoolean("sound_effects", false)) }
+    var dailyGoalMinutes by remember { mutableStateOf(prefs.getInt("daily_goal_minutes", 240)) }
+    var appSearch by remember { mutableStateOf("") }
     val accent = when (accentName) {
         "Emerald" -> Color(0xFF55D6A0)
         "Rose" -> Color(0xFFFF7895)
@@ -168,7 +175,8 @@ fun AppTimeScreen(
         "A–Z" -> totals.sortedBy { label(it.first).lowercase(Locale.getDefault()) }
         else -> totals.sortedByDescending { it.second }
     }
-    val shown = if (maxApps == "All") sorted else sorted.take(maxApps.toIntOrNull() ?: sorted.size)
+    val limited = if (maxApps == "All") sorted else sorted.take(maxApps.toIntOrNull() ?: sorted.size)
+    val shown = remember(limited, appSearch) { limited.filter { label(it.first).contains(appSearch, ignoreCase = true) || it.first.contains(appSearch, ignoreCase = true) } }
     val total = totals.sumOf { it.second }
     val daily = remember(filtered) {
         filtered.groupBy { it.dayStart }.mapValues { it.value.sumOf { item -> item.usageMillis } }.toSortedMap()
@@ -195,7 +203,7 @@ fun AppTimeScreen(
                         NavigationDrawerItem(
                             label = { Text(target.title) },
                             selected = page == target,
-                            onClick = { page = target; scope.launch { drawerState.close() } },
+                            onClick = { playUiSound(soundEffects); page = target; scope.launch { drawerState.close() } },
                             icon = { Text(pageGlyph(target), color = if (page == target) accent else Muted) },
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
                             colors = NavigationDrawerItemDefaults.colors(
@@ -243,7 +251,7 @@ fun AppTimeScreen(
                     NavigationBar(containerColor = Panel) {
                         Page.values().forEach { target ->
                             NavigationBarItem(
-                                selected = page == target, onClick = { page = target },
+                                selected = page == target, onClick = { playUiSound(soundEffects); page = target },
                                 icon = { Text(pageGlyph(target), style = MaterialTheme.typography.titleLarge) },
                                 label = { Text(target.title) },
                                 colors = NavigationBarItemDefaults.colors(
@@ -295,6 +303,7 @@ fun AppTimeScreen(
                                     }
                                 }
                             }
+                            item { DailyGoalCard(totalMillis = total, goalMinutes = dailyGoalMinutes, accent = accent) }
                             if (weekly) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat) }
                             item { SectionTitle("Most-used apps", "Your top apps in this period") { page = Page.APPS } }
                             if (shown.isEmpty()) item { EmptyState("No usage data yet", "Grant Usage Access, then refresh to import the records Android still has available.") }
@@ -311,6 +320,17 @@ fun AppTimeScreen(
                         Page.APPS -> {
                             item { PeriodChips(period) { period = it } }
                             item { SectionTitle("All apps", shown.size.toString() + " shown · " + totals.size.toString() + " tracked") }
+                            item {
+                                OutlinedTextField(
+                                    value = appSearch,
+                                    onValueChange = { appSearch = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    label = { Text("Search apps") },
+                                    placeholder = { Text("Find an app by name or package") },
+                                    shape = RoundedCornerShape(18.dp)
+                                )
+                            }
                             if (shown.isEmpty()) item { EmptyState("Nothing to rank yet", "Your app list appears after usage records are imported.") }
                             items(shown, key = { it.first }) { app ->
                                 AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { selectedPackage = app.first }
@@ -355,19 +375,21 @@ fun AppTimeScreen(
         }
         if (settingsOpen) {
             AppTimeSettingsDialog(
-                initial = AppTimeSettings(timeFormat, accentName, compact, weekly, sorting, maxApps, packages, bars, autoRefresh, haptics, animations),
+                initial = AppTimeSettings(timeFormat, accentName, compact, weekly, sorting, maxApps, packages, bars, autoRefresh, haptics, animations, soundEffects, dailyGoalMinutes),
                 onDismiss = { settingsOpen = false },
                 onSave = { v ->
                     timeFormat = v.timeFormat; accentName = v.accent; compact = v.compactCards
                     weekly = v.showWeekly; sorting = v.sortMode; maxApps = v.maxApps
                     packages = v.showPackages; bars = v.showBars; autoRefresh = v.autoRefresh
                     haptics = v.haptics; animations = v.animations
+                    soundEffects = v.soundEffects; dailyGoalMinutes = v.dailyGoalMinutes
                     prefs.edit().putString("time_format", v.timeFormat).putString("accent", v.accent)
                         .putBoolean("compact_cards", v.compactCards).putBoolean("show_weekly", v.showWeekly)
                         .putString("sort_mode", v.sortMode).putString("max_apps", v.maxApps)
                         .putBoolean("show_packages", v.showPackages).putBoolean("show_bars", v.showBars)
                         .putBoolean("auto_refresh", v.autoRefresh).putBoolean("haptics", v.haptics)
-                        .putBoolean("animations", v.animations).apply()
+                        .putBoolean("animations", v.animations).putBoolean("sound_effects", v.soundEffects)
+                        .putInt("daily_goal_minutes", v.dailyGoalMinutes).apply()
                     settingsOpen = false
                 },
                 onPermission = onPermission
@@ -387,6 +409,37 @@ fun AppTimeScreen(
                 },
                 confirmButton = { TextButton(onClick = { selectedPackage = null }) { Text("Close") } }
             )
+        }
+    }
+}
+
+private fun playUiSound(enabled: Boolean) {
+    if (!enabled) return
+    try {
+        val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 35)
+        tone.startTone(ToneGenerator.TONE_PROP_ACK, 55)
+        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 90)
+    } catch (_: Exception) { }
+}
+
+@Composable
+private fun DailyGoalCard(totalMillis: Long, goalMinutes: Int, accent: Color) {
+    val goalMillis = goalMinutes.coerceAtLeast(1) * 60_000L
+    val progress by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = (totalMillis.toFloat() / goalMillis).coerceIn(0f, 1f),
+        animationSpec = androidx.compose.animation.core.tween(650), label = "goalProgress"
+    )
+    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("DAILY SCREEN-TIME GOAL", color = Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(if (totalMillis >= goalMillis) "Goal reached" else "${(goalMillis - totalMillis).coerceAtLeast(0L) / 60_000} min remaining", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                }
+                Text("${(progress * 100).toInt()}%", color = accent, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            }
+            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(9.dp), color = accent, trackColor = Panel)
+            Text("Goal: ${goalMinutes} minutes per day · Change it in Settings", color = Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
