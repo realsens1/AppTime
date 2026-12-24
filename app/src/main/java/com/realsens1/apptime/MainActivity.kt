@@ -1,11 +1,7 @@
 package com.realsens1.apptime
 
 import android.content.Intent
-import android.media.AudioManager
-import android.media.ToneGenerator
 import android.util.LruCache
-import android.os.Handler
-import android.os.Looper
 import android.view.HapticFeedbackConstants
 import android.os.Bundle
 import android.provider.Settings
@@ -114,14 +110,13 @@ fun AppTimeScreen(
     var page by remember { mutableStateOf(Page.HOME) }
     var period by remember { mutableStateOf("Today") }
     var hasAccess by remember { mutableStateOf(permission()) }
-    var loading by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
     var selectedPackage by remember { mutableStateOf<String?>(null) }
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val context = androidx.compose.ui.platform.LocalContext.current
     val localView = LocalView.current
     val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
     var timeFormat by remember { mutableStateOf(prefs.getString("time_format", "Smart") ?: "Smart") }
+    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "Dark") ?: "Dark") }
     var accentName by remember { mutableStateOf(prefs.getString("accent", "Indigo") ?: "Indigo") }
     var compact by remember { mutableStateOf(prefs.getBoolean("compact_cards", false)) }
     var weekly by remember { mutableStateOf(prefs.getBoolean("show_weekly", true)) }
@@ -129,15 +124,17 @@ fun AppTimeScreen(
     var maxApps by remember { mutableStateOf(prefs.getString("max_apps", "All") ?: "All") }
     var packages by remember { mutableStateOf(prefs.getBoolean("show_packages", false)) }
     var bars by remember { mutableStateOf(prefs.getBoolean("show_bars", true)) }
-    var autoRefresh by remember { mutableStateOf(prefs.getBoolean("auto_refresh", true)) }
     var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
     var animations by remember { mutableStateOf(prefs.getBoolean("animations", true)) }
-    var soundEffects by remember { mutableStateOf(prefs.getBoolean("sound_effects", false)) }
     var dailyGoalMinutes by remember { mutableStateOf(prefs.getInt("daily_goal_minutes", 240)) }
     var appSearch by remember { mutableStateOf("") }
     val performUiFeedback: () -> Unit = {
         if (haptics) localView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        playUiSound(soundEffects)
+    }
+    val isDark = when (themeMode) {
+        "Light" -> false
+        "Dark" -> true
+        else -> androidx.compose.foundation.isSystemInDarkTheme()
     }
     val accent = when (accentName) {
         "Emerald" -> Color(0xFF46E0A0)
@@ -149,6 +146,12 @@ fun AppTimeScreen(
         "Violet" -> Color(0xFFB18CFF)
         else -> Color(0xFF9B8CFF)
     }
+    val Ink = if (isDark) Color(0xFF0A1020) else Color(0xFFF5F7FC)
+    val Panel = if (isDark) Color(0xFF151F36) else Color(0xFFFFFFFF)
+    val PanelRaised = if (isDark) Color(0xFF263655) else Color(0xFFE8EDF7)
+    val Muted = if (isDark) Color(0xFFB1C0DA) else Color(0xFF65718A)
+    val White = if (isDark) Color(0xFFF8FAFF) else Color(0xFF182238)
+    val Mint = if (isDark) Color(0xFF59E8C3) else Color(0xFF138A70)
     val scope = rememberCoroutineScope()
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) scope.launch(Dispatchers.IO) {
@@ -163,11 +166,11 @@ fun AppTimeScreen(
         }
     }
     val lifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(Unit) { hasAccess = permission(); rows = load() }
+    LaunchedEffect(Unit) { hasAccess = permission(); rows = if (hasAccess) refresh() else load() }
     // Poll only while the activity is STARTED. Refresh only today's snapshot,
     // then merge it with locally saved history without reloading the full database.
-    LaunchedEffect(hasAccess, autoRefresh, lifecycle) {
-        if (hasAccess && autoRefresh) {
+    LaunchedEffect(hasAccess, lifecycle) {
+        if (hasAccess) {
             lifecycle.lifecycle.repeatOnLifecycle(State.STARTED) {
                 while (true) {
                     delay(1_000)
@@ -181,11 +184,11 @@ fun AppTimeScreen(
             }
         }
     }
-    DisposableEffect(lifecycle, autoRefresh) {
+    DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasAccess = permission()
-                if (hasAccess && autoRefresh) scope.launch { rows = load() }
+                if (hasAccess) scope.launch { rows = refresh() }
             }
         }
         lifecycle.lifecycle.addObserver(observer)
@@ -216,9 +219,12 @@ fun AppTimeScreen(
         filtered.groupBy { it.dayStart }.mapValues { it.value.sumOf { item -> item.usageMillis } }.toSortedMap()
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
+    MaterialTheme(colorScheme = if (isDark) darkColorScheme(
         primary = accent, secondary = Mint, background = Ink, surface = Panel,
         onBackground = White, onSurface = White, onSurfaceVariant = Muted, outline = Color(0xFF34415A)
+    ) else lightColorScheme(
+        primary = accent, secondary = Mint, background = Ink, surface = Panel,
+        onBackground = White, onSurface = White, onSurfaceVariant = Muted, outline = Color(0xFFD1D9E8)
     )) {
         ModalNavigationDrawer(
             drawerState = drawerState,
@@ -248,12 +254,6 @@ fun AppTimeScreen(
                         )
                     }
                     HorizontalDivider(Modifier.padding(vertical = 12.dp), color = White.copy(alpha = .08f))
-                    NavigationDrawerItem(
-                        label = { Text("Settings") }, selected = false,
-                        onClick = { scope.launch { drawerState.close() }; settingsOpen = true },
-                        icon = { Text("⚙", color = Muted) },
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
                     Spacer(Modifier.height(20.dp))
                 }
             }
@@ -269,15 +269,6 @@ fun AppTimeScreen(
                             }
                         },
                         navigationIcon = { IconButton(onClick = { scope.launch { drawerState.open() } }) { Text("☰", style = MaterialTheme.typography.headlineSmall) } },
-                        actions = {
-                            IconButton(onClick = {
-                                if (!loading && hasAccess) scope.launch {
-                                    loading = true
-                                    try { rows = withContext(Dispatchers.IO) { refresh() } } finally { loading = false }
-                                }
-                            }) { Text(if (loading) "…" else "↻", color = accent, style = MaterialTheme.typography.headlineSmall) }
-                            IconButton(onClick = { settingsOpen = true }) { Text("⋮", style = MaterialTheme.typography.headlineSmall) }
-                        },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Ink, titleContentColor = White)
                     )
                 },
@@ -365,7 +356,7 @@ fun AppTimeScreen(
                             item { DailyGoalCard(totalMillis = total, goalMinutes = dailyGoalMinutes, accent = accent, animate = animations) }
                             if (weekly) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat, animations = animations) }
                             item { SectionTitle("Most-used apps", "Your top apps in this period") { page = Page.APPS } }
-                            if (shown.isEmpty()) item { EmptyState("No usage data yet", "Grant Usage Access, then refresh to import the records Android still has available.") }
+                            if (shown.isEmpty()) item { EmptyState("No usage data yet", "Grant Usage Access. AppTime will import available records automatically.") }
                             items(shown.take(5), key = { it.first }) { app ->
                                 AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat, compact) { performUiFeedback(); selectedPackage = app.first }
                             }
@@ -397,23 +388,22 @@ fun AppTimeScreen(
                             }
                         }
                         Page.SETTINGS -> {
-                            item { SectionTitle("Your AppTime", "Tune the experience to your preferences") }
+                            item { SectionTitle("Settings", "Simple controls for your AppTime experience") }
                             item {
                                 AppTimeSettingsPanel(
-                                    value = AppTimeSettings(timeFormat, accentName, compact, weekly, sorting, maxApps, packages, bars, autoRefresh, haptics, animations, soundEffects, dailyGoalMinutes),
+                                    value = AppTimeSettings(timeFormat, accentName, compact, weekly, sorting, maxApps, packages, bars, haptics, animations, dailyGoalMinutes, themeMode),
                                     onChange = { v ->
                                         timeFormat = v.timeFormat; accentName = v.accent; compact = v.compactCards
                                         weekly = v.showWeekly; sorting = v.sortMode; maxApps = v.maxApps
-                                        packages = v.showPackages; bars = v.showBars; autoRefresh = v.autoRefresh
+                                        packages = v.showPackages; bars = v.showBars
                                         haptics = v.haptics; animations = v.animations
-                                        soundEffects = v.soundEffects; dailyGoalMinutes = v.dailyGoalMinutes
+                                        dailyGoalMinutes = v.dailyGoalMinutes; themeMode = v.themeMode
                                         prefs.edit().putString("time_format", v.timeFormat).putString("accent", v.accent)
                                             .putBoolean("compact_cards", v.compactCards).putBoolean("show_weekly", v.showWeekly)
                                             .putString("sort_mode", v.sortMode).putString("max_apps", v.maxApps)
                                             .putBoolean("show_packages", v.showPackages).putBoolean("show_bars", v.showBars)
-                                            .putBoolean("auto_refresh", v.autoRefresh).putBoolean("haptics", v.haptics)
-                                            .putBoolean("animations", v.animations).putBoolean("sound_effects", v.soundEffects)
-                                            .putInt("daily_goal_minutes", v.dailyGoalMinutes).apply()
+                                            .putBoolean("haptics", v.haptics).putBoolean("animations", v.animations)
+                                            .putInt("daily_goal_minutes", v.dailyGoalMinutes).putString("theme_mode", v.themeMode).apply()
                                     },
                                     onPermission = onPermission,
                                     onExport = { exportLauncher.launch("apptime-usage.csv") }
@@ -422,7 +412,7 @@ fun AppTimeScreen(
                         }
                         Page.HISTORY -> {
                             item { SectionTitle("Usage timeline", "Daily totals saved on this device") }
-                            if (daily.isEmpty()) item { EmptyState("No history available", "Refresh after granting Usage Access to import available Android records.") }
+                            if (daily.isEmpty()) item { EmptyState("No history available", "Grant Usage Access to import available Android records automatically.") }
                             items(daily.entries.toList().asReversed(), key = { it.key }) { entry ->
                                 val date = java.time.Instant.ofEpochMilli(entry.key).atZone(zone).toLocalDate()
                                 Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -444,28 +434,6 @@ fun AppTimeScreen(
                 }
                 }
             }
-        }
-        if (settingsOpen) {
-            AppTimeSettingsDialog(
-                initial = AppTimeSettings(timeFormat, accentName, compact, weekly, sorting, maxApps, packages, bars, autoRefresh, haptics, animations, soundEffects, dailyGoalMinutes),
-                onDismiss = { settingsOpen = false },
-                onSave = { v ->
-                    timeFormat = v.timeFormat; accentName = v.accent; compact = v.compactCards
-                    weekly = v.showWeekly; sorting = v.sortMode; maxApps = v.maxApps
-                    packages = v.showPackages; bars = v.showBars; autoRefresh = v.autoRefresh
-                    haptics = v.haptics; animations = v.animations
-                    soundEffects = v.soundEffects; dailyGoalMinutes = v.dailyGoalMinutes
-                    prefs.edit().putString("time_format", v.timeFormat).putString("accent", v.accent)
-                        .putBoolean("compact_cards", v.compactCards).putBoolean("show_weekly", v.showWeekly)
-                        .putString("sort_mode", v.sortMode).putString("max_apps", v.maxApps)
-                        .putBoolean("show_packages", v.showPackages).putBoolean("show_bars", v.showBars)
-                        .putBoolean("auto_refresh", v.autoRefresh).putBoolean("haptics", v.haptics)
-                        .putBoolean("animations", v.animations).putBoolean("sound_effects", v.soundEffects)
-                        .putInt("daily_goal_minutes", v.dailyGoalMinutes).apply()
-                    settingsOpen = false
-                },
-                onPermission = onPermission
-            )
         }
         selectedPackage?.let { pkg ->
             val usage = totals.firstOrNull { it.first == pkg }?.second ?: 0L
@@ -543,15 +511,6 @@ private fun CategoryBreakdown(apps: List<Pair<String, Long>>, total: Long, accen
             }
         }
     }
-}
-
-private fun playUiSound(enabled: Boolean) {
-    if (!enabled) return
-    try {
-        val tone = ToneGenerator(AudioManager.STREAM_SYSTEM, 35)
-        tone.startTone(ToneGenerator.TONE_PROP_ACK, 55)
-        Handler(Looper.getMainLooper()).postDelayed({ tone.release() }, 90)
-    } catch (_: Exception) { }
 }
 
 @Composable
