@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalView
@@ -59,12 +60,12 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
-private val Ink = Color(0xFF090D18)
-private val Panel = Color(0xFF141B2B)
-private val PanelRaised = Color(0xFF1C2740)
-private val Muted = Color(0xFF9AA8C0)
-private val White = Color(0xFFF4F6FC)
-private val Mint = Color(0xFF5CE0C0)
+private val Ink = Color(0xFF0A1020)
+private val Panel = Color(0xFF151F36)
+private val PanelRaised = Color(0xFF263655)
+private val Muted = Color(0xFFB1C0DA)
+private val White = Color(0xFFF8FAFF)
+private val Mint = Color(0xFF59E8C3)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,11 +138,14 @@ fun AppTimeScreen(
         playUiSound(soundEffects)
     }
     val accent = when (accentName) {
-        "Emerald" -> Color(0xFF55D6A0)
-        "Rose" -> Color(0xFFFF7895)
-        "Amber" -> Color(0xFFFFBE55)
-        "Sky" -> Color(0xFF55C8F2)
-        else -> Color(0xFF8B9CFF)
+        "Emerald" -> Color(0xFF46E0A0)
+        "Rose" -> Color(0xFFFF6F9F)
+        "Amber" -> Color(0xFFFFC45E)
+        "Sky" -> Color(0xFF42D6F5)
+        "Coral" -> Color(0xFFFF806B)
+        "Cyan" -> Color(0xFF42E5DB)
+        "Violet" -> Color(0xFFB18CFF)
+        else -> Color(0xFF9B8CFF)
     }
     val scope = rememberCoroutineScope()
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
@@ -313,7 +317,14 @@ fun AppTimeScreen(
                         Page.HOME -> {
                             item { PeriodChips(period) { period = it } }
                             item {
-                                Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+                                Card(
+                                    modifier = Modifier.background(
+                                        Brush.linearGradient(listOf(accent.copy(alpha = 0.30f), Panel, Color(0xFF202B4A))),
+                                        RoundedCornerShape(28.dp)
+                                    ),
+                                    shape = RoundedCornerShape(28.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                                ) {
                                     Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Column {
