@@ -310,8 +310,8 @@ fun AppTimeScreen(
                                     }
                                 }
                             }
-                            item { DailyGoalCard(totalMillis = total, goalMinutes = dailyGoalMinutes, accent = accent) }
-                            if (weekly) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat) }
+                            item { DailyGoalCard(totalMillis = total, goalMinutes = dailyGoalMinutes, accent = accent, animate = animations) }
+                            if (weekly) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat, animations = animations) }
                             item { SectionTitle("Most-used apps", "Your top apps in this period") { page = Page.APPS } }
                             if (shown.isEmpty()) item { EmptyState("No usage data yet", "Grant Usage Access, then refresh to import the records Android still has available.") }
                             items(shown.take(5), key = { it.first }) { app ->
@@ -484,11 +484,11 @@ private fun playUiSound(enabled: Boolean) {
 }
 
 @Composable
-private fun DailyGoalCard(totalMillis: Long, goalMinutes: Int, accent: Color) {
+private fun DailyGoalCard(totalMillis: Long, goalMinutes: Int, accent: Color, animate: Boolean) {
     val goalMillis = goalMinutes.coerceAtLeast(1) * 60_000L
     val progress by androidx.compose.animation.core.animateFloatAsState(
         targetValue = (totalMillis.toFloat() / goalMillis).coerceIn(0f, 1f),
-        animationSpec = androidx.compose.animation.core.tween(650), label = "goalProgress"
+        animationSpec = if (animate) androidx.compose.animation.core.tween(650) else androidx.compose.animation.core.snap(), label = "goalProgress"
     )
     Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = PanelRaised)) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
