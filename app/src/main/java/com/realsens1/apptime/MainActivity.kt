@@ -197,7 +197,13 @@ fun AppTimeScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasAccess = permission()
-                if (hasAccess) scope.launch { rows = load() }
+                if (hasAccess) scope.launch {
+                    rows = load()
+                    if (!prefs.getBoolean("history_imported", false)) {
+                        rows = refresh()
+                        prefs.edit().putBoolean("history_imported", true).apply()
+                    }
+                }
             }
         }
         lifecycle.lifecycle.addObserver(observer)
