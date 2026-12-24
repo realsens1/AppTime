@@ -5,7 +5,10 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -402,9 +407,7 @@ private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: 
     Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(42.dp).background(accent.copy(alpha = .14f), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                    Text(name.take(1).uppercase(), color = accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                }
+                AppIcon(pkg = pkg, name = name, accent = accent)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -419,6 +422,40 @@ private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: 
                 progress = { (usage.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f) },
                 modifier = Modifier.fillMaxWidth().height(6.dp), color = accent, trackColor = PanelRaised
             )
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(pkg: String, name: String, accent: Color) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val iconBitmap = remember(pkg) {
+        try {
+            val drawable = context.packageManager.getApplicationIcon(pkg)
+            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 96
+            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 96
+            val bitmap = Bitmap.createBitmap(width.coerceAtMost(256), height.coerceAtMost(256), Bitmap.Config.ARGB_8888)
+            val canvas = AndroidCanvas(bitmap)
+            drawable.setBounds(0, 0, canvas.width, canvas.height)
+            drawable.draw(canvas)
+            bitmap.asImageBitmap()
+        } catch (_: Exception) {
+            null
+        }
+    }
+    if (iconBitmap != null) {
+        Image(
+            bitmap = iconBitmap,
+            contentDescription = "$name app icon",
+            modifier = Modifier.size(48.dp),
+            contentScale = ContentScale.Fit
+        )
+    } else {
+        Box(
+            Modifier.size(48.dp).background(accent.copy(alpha = .14f), RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(name.take(1).uppercase(), color = accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
         }
     }
 }
