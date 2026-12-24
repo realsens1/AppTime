@@ -25,7 +25,7 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
-fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, timeFormat: String) {
+fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, timeFormat: String, animations: Boolean = true) {
     val zone = remember { ZoneId.systemDefault() }
     val today = remember { LocalDate.now(zone) }
     val days = remember(today) { (6 downTo 0).map { today.minusDays(it.toLong()) } }
@@ -59,7 +59,7 @@ fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, time
     val animatedBars = days.map { date ->
         animateFloatAsState(
             targetValue = (dailyTotals[date] ?: 0L).toFloat() / maxValue.toFloat(),
-            animationSpec = tween(durationMillis = 700),
+            animationSpec = if (animations) tween(durationMillis = 700) else androidx.compose.animation.core.snap(),
             label = "weeklyBar"
         ).value
     }
