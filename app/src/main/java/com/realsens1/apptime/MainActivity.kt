@@ -14,6 +14,8 @@ import android.graphics.Canvas as AndroidCanvas
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -51,7 +53,6 @@ import com.realsens1.apptime.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -292,7 +293,7 @@ fun AppTimeScreen(
                 AnimatedContent(
                     targetState = page,
                     transitionSpec = {
-                        if (animations) fadeIn(tween(190)) togetherWith fadeOut(tween(130))
+                        if (animations) (fadeIn(tween(240)) + slideInHorizontally(tween(240)) { it / 10 }) togetherWith (fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -it / 18 })
                         else fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     },
                     label = "pageTransition"
@@ -317,7 +318,7 @@ fun AppTimeScreen(
                             item {
                                 Card(
                                     modifier = Modifier.background(
-                                        Brush.linearGradient(listOf(accent.copy(alpha = 0.30f), Panel, Color(0xFF202B4A))),
+                                        Brush.linearGradient(listOf(accent.copy(alpha = 0.30f), Panel, (if (isDark) Color(0xFF202B4A) else Color(0xFFE8EEFA)))),
                                         RoundedCornerShape(28.dp)
                                     ),
                                     shape = RoundedCornerShape(28.dp),
