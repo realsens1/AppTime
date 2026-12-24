@@ -452,6 +452,8 @@ fun AppTimeScreen(
         }
         selectedPackage?.let { pkg ->
             val usage = totals.firstOrNull { it.first == pkg }?.second ?: 0L
+            val appHistory = filtered.filter { it.packageName == pkg }.sortedBy { it.dayStart }
+            val peakDay = appHistory.maxByOrNull { it.usageMillis }
             AlertDialog(
                 onDismissRequest = { selectedPackage = null },
                 title = { Text(label(pkg), fontWeight = FontWeight.Bold) },
@@ -459,6 +461,21 @@ fun AppTimeScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(formatDuration(usage, timeFormat), color = accent, style = MaterialTheme.typography.headlineMedium)
                         Text("Total recorded usage in the selected period.")
+                        Text("Recorded on ${appHistory.size} days", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        peakDay?.let {
+                            val peakDate = java.time.Instant.ofEpochMilli(it.dayStart).atZone(zone).toLocalDate()
+                            Text("Most active: ${peakDate.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))} · ${formatDuration(it.usageMillis, timeFormat)}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (appHistory.isNotEmpty()) {
+                            Text("Recent daily usage", fontWeight = FontWeight.SemiBold)
+                            appHistory.takeLast(7).asReversed().forEach { day ->
+                                val date = java.time.Instant.ofEpochMilli(day.dayStart).atZone(zone).toLocalDate()
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())), color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text(formatDuration(day.usageMillis, timeFormat), style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
                         if (packages) Text(pkg, color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
                 },
