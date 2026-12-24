@@ -330,7 +330,17 @@ fun AppTimeScreen(
                                             Column {
                                                 Text(if (period == "Today") "TODAY'S SCREEN TIME" else period.uppercase() + " SCREEN TIME", color = Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                                                 Spacer(Modifier.height(7.dp))
-                                                Text(formatDuration(total, timeFormat), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                                                if (animations) {
+                                                    AnimatedContent(
+                                                        targetState = formatDuration(total, timeFormat),
+                                                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(110)) },
+                                                        label = "usageCounter"
+                                                    ) { value ->
+                                                        Text(value, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                                                    }
+                                                } else {
+                                                    Text(formatDuration(total, timeFormat), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
+                                                }
                                             }
                                             Box(Modifier.size(62.dp).background(accent.copy(alpha = .15f), CircleShape), contentAlignment = Alignment.Center) {
                                                 Text("◷", color = accent, style = MaterialTheme.typography.displaySmall)
