@@ -32,7 +32,8 @@ data class AppTimeSettings(
 fun AppTimeSettingsPanel(
     value: AppTimeSettings,
     onChange: (AppTimeSettings) -> Unit,
-    onPermission: () -> Unit
+    onPermission: () -> Unit,
+    onExport: () -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(shape = RoundedCornerShape(22.dp)) {
@@ -68,6 +69,7 @@ fun AppTimeSettingsPanel(
                 Text("DATA & PERMISSIONS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 ChoiceSetting("Time format", value.timeFormat, listOf("Smart", "Hours", "Minutes", "Seconds")) { onChange(value.copy(timeFormat = it)) }
                 OutlinedButton(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Manage Usage Access") }
+                OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) { Text("Export usage history (CSV)") }
                 Text("Your usage records are stored locally on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
