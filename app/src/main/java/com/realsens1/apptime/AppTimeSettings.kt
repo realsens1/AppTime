@@ -27,6 +27,53 @@ data class AppTimeSettings(
     val dailyGoalMinutes: Int = 240
 )
 
+
+@Composable
+fun AppTimeSettingsPanel(
+    value: AppTimeSettings,
+    onChange: (AppTimeSettings) -> Unit,
+    onPermission: () -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("LOOK & FEEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                ChoiceSetting("Accent color", value.accent, listOf("Indigo", "Emerald", "Rose", "Amber", "Sky")) { onChange(value.copy(accent = it)) }
+                SwitchSetting("Compact app cards", "Fit more apps on screen", value.compactCards) { onChange(value.copy(compactCards = it)) }
+                SwitchSetting("Animations", "Animate charts and interface changes", value.animations) { onChange(value.copy(animations = it)) }
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("DASHBOARD", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                SwitchSetting("Weekly insights", "Show the seven-day chart", value.showWeekly) { onChange(value.copy(showWeekly = it)) }
+                ChoiceSetting("App sorting", value.sortMode, listOf("Most used", "Least used", "A–Z")) { onChange(value.copy(sortMode = it)) }
+                ChoiceSetting("Apps to display", value.maxApps, listOf("10", "20", "50", "All")) { onChange(value.copy(maxApps = it)) }
+                SwitchSetting("Show package names", "Display Android package IDs", value.showPackages) { onChange(value.copy(showPackages = it)) }
+                SwitchSetting("Usage progress bars", "Show relative app usage", value.showBars) { onChange(value.copy(showBars = it)) }
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("GOALS & FEEDBACK", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                Text("Daily screen-time goal · ${value.dailyGoalMinutes} minutes", fontWeight = FontWeight.SemiBold)
+                Slider(value = value.dailyGoalMinutes.toFloat(), onValueChange = { onChange(value.copy(dailyGoalMinutes = it.toInt())) }, valueRange = 30f..720f, steps = 22)
+                SwitchSetting("Automatic live refresh", "Update today's usage while AppTime is open", value.autoRefresh) { onChange(value.copy(autoRefresh = it)) }
+                SwitchSetting("Haptic feedback", "Tactile feedback where supported", value.haptics) { onChange(value.copy(haptics = it)) }
+                SwitchSetting("Sound effects", "Subtle sounds for selected interactions", value.soundEffects) { onChange(value.copy(soundEffects = it)) }
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("DATA & PERMISSIONS", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                ChoiceSetting("Time format", value.timeFormat, listOf("Smart", "Hours", "Minutes", "Seconds")) { onChange(value.copy(timeFormat = it)) }
+                OutlinedButton(onClick = onPermission, modifier = Modifier.fillMaxWidth()) { Text("Manage Usage Access") }
+                Text("Your usage records are stored locally on this device.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
 @Composable
 fun AppTimeSettingsDialog(
     initial: AppTimeSettings,
