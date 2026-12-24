@@ -2,7 +2,7 @@ name: Build AppTime APK
 
 on:
   push:
-    branches: [ main, v1.5.0-development ]
+    branches: [ main, v1.5.0-development, v1.5.3-development ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -39,7 +39,7 @@ jobs:
           name: AppTime ${{ github.ref_name }}
           body: |
             AppTime release ${{ github.ref_name }}.
-            Install the APK, grant Usage Access, and refresh to import available Android usage history.
+            Install the APK and grant Usage Access. AppTime imports available Android usage history automatically.
           files: AppTime-${{ github.ref_name }}-debug.apk
           make_latest: false
           prerelease: false
