@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -54,6 +56,13 @@ fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, time
     val weekdayAverage = if (weekdays.isEmpty()) 0L else weekdays.sum() / weekdays.size
     val weekendAverage = if (weekends.isEmpty()) 0L else weekends.sum() / weekends.size
     val maxValue = (dailyTotals.values.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    val animatedBars = days.map { date ->
+        animateFloatAsState(
+            targetValue = (dailyTotals[date] ?: 0L).toFloat() / maxValue.toFloat(),
+            animationSpec = tween(durationMillis = 700),
+            label = "weeklyBar"
+        ).value
+    }
     val mostActive = dailyTotals.maxByOrNull { it.value }?.takeIf { it.value > 0L }
     val quietest = dailyTotals.filterValues { it > 0L }.minByOrNull { it.value }
     val accent = MaterialTheme.colorScheme.primary
@@ -82,8 +91,7 @@ fun WeeklyInsightsScreen(rows: List<DailyUsage>, label: (String) -> String, time
                     val gap = 10.dp.toPx()
                     val barWidth = ((size.width - gap * (days.size - 1)) / days.size).coerceAtLeast(2f)
                     days.forEachIndexed { index, date ->
-                        val value = dailyTotals[date] ?: 0L
-                        val barHeight = value.toFloat() / maxValue.toFloat() * (size.height - 5.dp.toPx())
+                        val barHeight = animatedBars[index] * (size.height - 5.dp.toPx())
                         drawRoundRect(
                             color = if (date == selectedDay) accent else accent.copy(alpha = 0.42f),
                             topLeft = Offset(index * (barWidth + gap), size.height - barHeight),
