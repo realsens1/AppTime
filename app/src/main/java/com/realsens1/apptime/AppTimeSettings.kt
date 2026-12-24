@@ -39,7 +39,7 @@ fun AppTimeSettingsPanel(
         Card(shape = RoundedCornerShape(22.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("LOOK & FEEL", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                ChoiceSetting("Accent color", value.accent, listOf("Indigo", "Emerald", "Rose", "Amber", "Sky")) { onChange(value.copy(accent = it)) }
+                ChoiceSetting("Accent color", value.accent, listOf("Indigo", "Emerald", "Rose", "Amber", "Sky", "Coral", "Cyan", "Violet")) { onChange(value.copy(accent = it)) }
                 SwitchSetting("Compact app cards", "Fit more apps on screen", value.compactCards) { onChange(value.copy(compactCards = it)) }
                 SwitchSetting("Animations", "Animate charts and interface changes", value.animations) { onChange(value.copy(animations = it)) }
             }
