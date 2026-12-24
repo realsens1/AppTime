@@ -110,10 +110,6 @@ fun AppTimeScreen(
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val context = androidx.compose.ui.platform.LocalContext.current
     val localView = LocalView.current
-    val performUiFeedback: () -> Unit = {
-        if (haptics) localView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-        playUiSound(soundEffects)
-    }
     val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
     var timeFormat by remember { mutableStateOf(prefs.getString("time_format", "Smart") ?: "Smart") }
     var accentName by remember { mutableStateOf(prefs.getString("accent", "Indigo") ?: "Indigo") }
@@ -129,6 +125,10 @@ fun AppTimeScreen(
     var soundEffects by remember { mutableStateOf(prefs.getBoolean("sound_effects", false)) }
     var dailyGoalMinutes by remember { mutableStateOf(prefs.getInt("daily_goal_minutes", 240)) }
     var appSearch by remember { mutableStateOf("") }
+    val performUiFeedback: () -> Unit = {
+        if (haptics) localView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        playUiSound(soundEffects)
+    }
     val accent = when (accentName) {
         "Emerald" -> Color(0xFF55D6A0)
         "Rose" -> Color(0xFFFF7895)
