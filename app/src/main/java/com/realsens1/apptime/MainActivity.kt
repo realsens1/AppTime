@@ -88,7 +88,10 @@ class MainActivity : ComponentActivity() {
                     packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
                 } catch (_: Exception) { pkg } },
                 liveRefresh = {
-                    val daily = UsageCollector.refreshToday(this@MainActivity)\n                    HourlyUsageCollector.refreshToday(this@MainActivity)\n                    daily\n                },
+                    val daily = UsageCollector.refreshToday(this@MainActivity)
+                    HourlyUsageCollector.refreshToday(this@MainActivity)
+                    daily
+                },
                 permission = { UsageCollector.hasPermission(this) }
             )
         }
