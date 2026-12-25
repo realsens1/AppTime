@@ -229,7 +229,7 @@ fun AppTimeScreen(
     }
     val searched = remember(sorted, appSearch) { sorted.filter { label(it.first).contains(appSearch, ignoreCase = true) || it.first.contains(appSearch, ignoreCase = true) } }
     val shown = if (maxApps == "All") searched else searched.take(maxApps.toIntOrNull() ?: searched.size)
-    val total = totals.sumOf { it.second }
+    val total = NativeUsageCore.sumUsageMillis(totals.map { it.second }.toLongArray())
     val daily = remember(filtered) {
         filtered.groupBy { it.dayStart }.mapValues { it.value.sumOf { item -> item.usageMillis } }.toSortedMap()
     }
