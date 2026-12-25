@@ -2,6 +2,8 @@ package com.realsens1.apptime.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Entity(tableName = "daily_usage", primaryKeys = ["dayStart", "packageName"])
 data class DailyUsage(val dayStart: Long, val packageName: String, val usageMillis: Long)
