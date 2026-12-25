@@ -1,4 +1,4 @@
-use jni::objects::{JClass, JLongArray};
+use jni::objects::{JLongArray, JObject};
 use jni::sys::jlong;
 use jni::JNIEnv;
 
@@ -6,7 +6,7 @@ use jni::JNIEnv;
 #[no_mangle]
 pub extern "system" fn Java_com_realsens1_apptime_NativeUsageCore_sumUsageMillisNative(
     mut env: JNIEnv,
-    _class: JClass,
+    _this: JObject,
     values: JLongArray,
 ) -> jlong {
     let length = match env.get_array_length(&values) {
