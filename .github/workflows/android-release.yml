@@ -2,7 +2,7 @@ name: Build AppTime APK
 
 on:
   push:
-    branches: [ main, v1.5.0-development, v1.5.3-development ]
+    branches: [ main, v1.5.0-development, v1.5.3-development, v1.5.5-rust-development ]
     tags: [ 'v*' ]
   workflow_dispatch:
 
@@ -14,6 +14,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Build Rust Android libraries
+        run: cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o app/src/main/jniLibs build --release --manifest-path rust/apptime-core/Cargo.toml
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
