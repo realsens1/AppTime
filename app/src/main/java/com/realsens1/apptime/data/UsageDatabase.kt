@@ -9,6 +9,11 @@ interface UsageDao {
     @Query("SELECT * FROM daily_usage WHERE dayStart >= :start AND dayStart < :end ORDER BY usageMillis DESC") suspend fun between(start: Long, end: Long): List<DailyUsage>
     @Query("SELECT * FROM daily_usage ORDER BY dayStart DESC") suspend fun all(): List<DailyUsage>
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(rows: List<DailyUsage>)
+    @Query("DELETE FROM daily_usage WHERE dayStart = :day") suspend fun deleteDay(day: Long)
+    @Transaction suspend fun replaceDay(day: Long, rows: List<DailyUsage>) {
+        deleteDay(day)
+        insertAll(rows)
+    }
     @Query("SELECT COUNT(*) FROM daily_usage") suspend fun count(): Int
 }
 @Database(entities = [DailyUsage::class], version = 1, exportSchema = false)
