@@ -73,6 +73,11 @@ class MainActivity : ComponentActivity() {
         WorkManager.getInstance(this).enqueueUniquePeriodicWork("apptime_usage_sync", ExistingPeriodicWorkPolicy.KEEP, work)
         setContent {
             AppTimeScreen(
+                onAppDetails = {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                        data = android.net.Uri.parse("package:$packageName")
+                    })
+                },
                 onPermission = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
                 refresh = {
                     UsageCollector.importHistory(this@MainActivity)
@@ -100,6 +105,7 @@ private enum class Page(val title: String, val subtitle: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppTimeScreen(
+    onAppDetails: () -> Unit,
     onPermission: () -> Unit,
     refresh: suspend () -> List<DailyUsage>,
     load: suspend () -> List<DailyUsage>,
@@ -321,8 +327,13 @@ fun AppTimeScreen(
                         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF382B28)), shape = RoundedCornerShape(22.dp)) {
                             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Unlock your usage data", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                Text("Allow Android Usage Access so AppTime can read app activity. Your records stay on this device.", color = Color(0xFFE3C9C1))
-                                Button(onClick = onPermission) { Text("Grant usage access") }
+                                Text("Android may block sensitive access for apps installed outside an app store. Complete these two steps once to let AppTime read your app activity. Your usage records stay on this device.", color = Color(0xFFE3C9))
+                                Text("STEP 1 · Allow restricted settings", fontWeight = FontWeight.SemiBold)
+                                Text("Open AppTime's App info page, tap the three-dot menu, choose Allow restricted settings, then confirm with your device lock.", color = Color(0xFFE3C9), style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(onClick = onAppDetails) { Text("1. Open App info") }
+                                Text("STEP 2 · Enable Usage Access", fontWeight = FontWeight.SemiBold)
+                                Text("Return here after Step 1, then open Usage Access and switch AppTime on.", color = Color(0xFFE3C9), style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = onPermission) { Text("2. Open Usage Access") }
                             }
                         }
                     }
