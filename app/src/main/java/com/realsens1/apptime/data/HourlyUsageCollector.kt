@@ -17,10 +17,13 @@ import java.time.ZoneId
  * summaries for the requested day and never claims to recover unavailable events.
  */
 object HourlyUsageCollector {
+    @Volatile private var lastRefreshAt = 0L
     private data class Bucket(var usageMillis: Long = 0L, var openCount: Int = 0)
 
     suspend fun refreshToday(context: Context): List<HourlyUsage> = withContext(Dispatchers.IO) {
         if (!UsageCollector.hasPermission(context)) return@withContext emptyList()
+        val now = System.currentTimeMillis()
+        if (now - lastRefreshAt < 60_000L) return@withContext emptyList()
 
         val zone = ZoneId.systemDefault()
         val today = LocalDate.now(zone)
@@ -102,6 +105,7 @@ object HourlyUsageCollector {
         }
         val dao = UsageDatabase.get(context).usageDao()
         if (rows.isNotEmpty()) dao.insertHourly(rows)
+        lastRefreshAt = now
         dao.pruneHourlyBefore(today.minusDays(30).atStartOfDay(zone).toInstant().toEpochMilli())
         rows
     }
