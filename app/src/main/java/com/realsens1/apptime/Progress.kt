@@ -29,7 +29,6 @@ data class Score(val level: Int = 1, val xp: Long = 0, val streak: Int = 0, val 
         level >= 5 -> "Regular"
         else -> "Rookie"
     }
-    // Perk: the home card changes color as you level up
     val colors get() = when {
         level >= 30 -> listOf(Color(0xFFB8860B), Color(0xFFE0508A))
         level >= 20 -> listOf(Color(0xFFC2367A), Color(0xFF7A35F5))
@@ -69,7 +68,8 @@ fun ScoreCard(score: Score) {
             Text("\uD83D\uDD25 ${score.streak} day streak (2h a day)")
             Text("\uD83C\uDFC6 Best day: ${formatDuration(score.best)}")
             Text("New card colors at levels 5, 10, 20 and 30", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = {
+            Button(onClick = { context.startActivity(Intent(context, FriendsActivity::class.java)) }) { Text("Friends and account") }
+            OutlinedButton(onClick = {
                 val text = "My AppTime score: Level ${score.level} ${score.title}, ${score.streak} day streak, best day ${formatDuration(score.best)}"
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
                 context.startActivity(Intent.createChooser(send, "Share score"))
