@@ -56,6 +56,7 @@ private fun Home() {
     val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
     var allowed by remember { mutableStateOf(UsageCollector.hasPermission(context)) }
     var today by remember { mutableStateOf<Today?>(null) }
+    var score by remember { mutableStateOf(Score()) }
     var limit by remember { mutableIntStateOf(prefs.getInt("limit_hours", 0)) }
     var unlockLimit by remember { mutableIntStateOf(prefs.getInt("unlock_limit", 0)) }
     var settings by remember { mutableStateOf(false) }
@@ -64,7 +65,6 @@ private fun Home() {
         if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    // Updates every second, only while this screen is visible
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
@@ -75,9 +75,13 @@ private fun Home() {
             }
         }
     }
-    // Imports saved history once access is granted, so the stats screens are not empty
     LaunchedEffect(allowed) {
         if (allowed) withContext(Dispatchers.IO) { UsageCollector.importHistory(context) }
+    }
+    // Recalculated when the minute count changes, not every second
+    LaunchedEffect(today?.total?.div(60_000L)) {
+        val total = today?.total ?: return@LaunchedEffect
+        score = withContext(Dispatchers.IO) { readScore(context, total) }
     }
 
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -87,23 +91,19 @@ private fun Home() {
         }
         val data = today
         if (!allowed) {
-            Panel("Take back your time \u23F3") {
-                Text("See where your day goes, set a limit and get a nudge when you pass it. Your usage data stays on your phone.")
+            Panel("Level up your screen time \uD83D\uDE80") {
+                Text("Earn XP, build streaks and beat your best day. Your usage data stays on your phone.")
                 Button(onClick = { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }) { Text("Grant usage access") }
             }
         } else if (data == null) {
             CircularProgressIndicator()
         } else {
-            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF2A55F5), Color(0xFF9B35F5))), RoundedCornerShape(28.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(score.colors), RoundedCornerShape(28.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Screen time today", color = Color.White)
                 Text(formatDuration(data.total), fontSize = 46.sp, fontWeight = FontWeight.Black, color = Color.White)
                 if (Build.VERSION.SDK_INT >= 28) Text("\uD83D\uDD13 ${data.unlocks} unlocks", color = Color.White)
-                if (limit > 0) {
-                    val max = limit * 3_600_000L
-                    LinearProgressIndicator(progress = { (data.total.toFloat() / max).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Color.White)
-                    Text(if (data.total < max) "${formatDuration(max - data.total)} left in your goal \uD83D\uDCAA" else "Goal passed. Time for a break \uD83C\uDF3F", color = Color.White)
-                }
             }
+            ScoreCard(score)
             Panel("Top apps today") {
                 if (data.top.isEmpty()) Text("Nothing yet")
                 data.top.forEach { (name, ms) ->
@@ -119,16 +119,16 @@ private fun Home() {
 
     if (settings) AlertDialog(
         onDismissRequest = { settings = false },
-        title = { Text("Goals and reminders") },
+        title = { Text("Reminders") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("\uD83C\uDFAF Daily screen time goal")
+                Text("\u23F0 Screen time reminder")
                 Chips(listOf(0, 1, 2, 3, 4, 6, 8), limit, "h") {
                     limit = it
                     prefs.edit().putInt("limit_hours", it).remove("notified_day").apply()
                     if (it > 0) notifyPermission()
                 }
-                Text("\uD83D\uDD13 Alert after this many unlocks")
+                Text("\uD83D\uDD13 Unlock reminder")
                 Chips(listOf(0, 30, 50, 80, 120), unlockLimit, "") {
                     unlockLimit = it
                     prefs.edit().putInt("unlock_limit", it).remove("unlock_day").apply()
