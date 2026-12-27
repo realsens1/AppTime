@@ -1,34 +1,30 @@
 package com.realsens1.apptime
 
+import android.Manifest
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -37,6 +33,7 @@ import com.realsens1.apptime.data.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -45,10 +42,7 @@ import java.util.concurrent.TimeUnit
 
 private val Ink = Color(0xFF090D18)
 private val Panel = Color(0xFF141B2B)
-private val PanelRaised = Color(0xFF1C2740)
 private val Muted = Color(0xFF9AA8C0)
-private val White = Color(0xFFF4F6FC)
-private val Mint = Color(0xFF5CE0C0)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,20 +57,21 @@ class MainActivity : ComponentActivity() {
                     UsageDatabase.get(this@MainActivity).usageDao().all()
                 },
                 load = { UsageDatabase.get(this@MainActivity).usageDao().all() },
-                label = { pkg -> try {
-                    packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-                } catch (_: Exception) { pkg } },
+                label = { pkg ->
+                    try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }
+                    catch (_: Exception) { pkg }
+                },
                 permission = { UsageCollector.hasPermission(this) }
             )
         }
     }
 }
 
-private enum class Page(val title: String, val subtitle: String) {
-    HOME("Overview", "Your screen time, made clear"),
-    INSIGHTS("Insights", "Understand your weekly patterns"),
-    APPS("Apps", "Your most-used apps"),
-    HISTORY("History", "A timeline of your activity")
+private enum class Page(val title: String, val emoji: String, val color: Color) {
+    HOME("Overview", "\uD83C\uDFE0", Color(0xFF8B9CFF)),
+    INSIGHTS("Insights", "\uD83D\uDCCA", Color(0xFF5CE0C0)),
+    APPS("Apps", "\uD83D\uDCF1", Color(0xFFFF7895)),
+    HISTORY("History", "\uD83D\uDD52", Color(0xFFFFBE55))
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -88,42 +83,52 @@ fun AppTimeScreen(
     label: (String) -> String,
     permission: () -> Boolean
 ) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
+    fun read() = AppTimeSettings(
+        timeFormat = prefs.getString("time_format", "Smart") ?: "Smart",
+        accent = prefs.getString("accent", "Indigo") ?: "Indigo",
+        showWeekly = prefs.getBoolean("show_weekly", true),
+        sortMode = prefs.getString("sort_mode", "Most used") ?: "Most used",
+        maxApps = prefs.getString("max_apps", "All") ?: "All",
+        showPackages = prefs.getBoolean("show_packages", false),
+        showBars = prefs.getBoolean("show_bars", true),
+        autoRefresh = prefs.getBoolean("auto_refresh", true)
+    )
+    var s by remember { mutableStateOf(read()) }
     var rows by remember { mutableStateOf<List<DailyUsage>>(emptyList()) }
     var page by remember { mutableStateOf(Page.HOME) }
     var period by remember { mutableStateOf("Today") }
     var hasAccess by remember { mutableStateOf(permission()) }
     var loading by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
-    var selectedPackage by remember { mutableStateOf<String?>(null) }
-    val drawerState = rememberDrawerState(DrawerValue.Closed)
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
-    var timeFormat by remember { mutableStateOf(prefs.getString("time_format", "Smart") ?: "Smart") }
-    var accentName by remember { mutableStateOf(prefs.getString("accent", "Indigo") ?: "Indigo") }
-    var compact by remember { mutableStateOf(prefs.getBoolean("compact_cards", false)) }
-    var weekly by remember { mutableStateOf(prefs.getBoolean("show_weekly", true)) }
-    var sorting by remember { mutableStateOf(prefs.getString("sort_mode", "Most used") ?: "Most used") }
-    var maxApps by remember { mutableStateOf(prefs.getString("max_apps", "All") ?: "All") }
-    var packages by remember { mutableStateOf(prefs.getBoolean("show_packages", false)) }
-    var bars by remember { mutableStateOf(prefs.getBoolean("show_bars", true)) }
-    var autoRefresh by remember { mutableStateOf(prefs.getBoolean("auto_refresh", true)) }
-    var haptics by remember { mutableStateOf(prefs.getBoolean("haptics", true)) }
-    var animations by remember { mutableStateOf(prefs.getBoolean("animations", true)) }
-    val accent = when (accentName) {
+    var selected by remember { mutableStateOf<String?>(null) }
+    var today by remember { mutableStateOf(Today()) }
+    var limit by remember { mutableIntStateOf(prefs.getInt("limit_hours", 0)) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val lifecycle = LocalLifecycleOwner.current
+    val accent = when (s.accent) {
         "Emerald" -> Color(0xFF55D6A0)
         "Rose" -> Color(0xFFFF7895)
         "Amber" -> Color(0xFFFFBE55)
         "Sky" -> Color(0xFF55C8F2)
         else -> Color(0xFF8B9CFF)
     }
-    val scope = rememberCoroutineScope()
-    val lifecycle = LocalLifecycleOwner.current
-    LaunchedEffect(Unit) { hasAccess = permission(); rows = load() }
-    DisposableEffect(lifecycle, autoRefresh) {
+    fun sync() {
+        if (!loading && hasAccess) scope.launch {
+            loading = true
+            try { rows = withContext(Dispatchers.IO) { refresh() } } finally { loading = false }
+        }
+    }
+    LaunchedEffect(Unit) { rows = load() }
+    LaunchedEffect(drawer.targetValue, rows) { today = withContext(Dispatchers.IO) { readToday(context) } }
+    DisposableEffect(lifecycle, s.autoRefresh) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasAccess = permission()
-                if (hasAccess && autoRefresh) scope.launch { rows = load() }
+                if (hasAccess && s.autoRefresh) scope.launch { rows = load() }
             }
         }
         lifecycle.lifecycle.addObserver(observer)
@@ -131,352 +136,155 @@ fun AppTimeScreen(
     }
 
     val zone = remember { ZoneId.systemDefault() }
-    val today = LocalDate.now(zone)
-    val firstDay = when (period) {
-        "7 days" -> today.minusDays(6)
-        "30 days" -> today.minusDays(29)
+    val now = LocalDate.now(zone)
+    val first = when (period) {
+        "7 days" -> now.minusDays(6)
+        "30 days" -> now.minusDays(29)
         "All time" -> LocalDate.of(2026, 2, 2)
-        else -> today
+        else -> now
     }.atStartOfDay(zone).toInstant().toEpochMilli()
-    val filtered = remember(rows, firstDay) { rows.filter { it.dayStart >= firstDay } }
-    val totals = remember(filtered) {
-        filtered.groupBy { it.packageName }.map { (pkg, values) -> pkg to values.sumOf { it.usageMillis } }
-    }
-    val sorted = when (sorting) {
+    val filtered = remember(rows, first) { rows.filter { it.dayStart >= first } }
+    val totals = remember(filtered) { filtered.groupBy { it.packageName }.map { (pkg, v) -> pkg to v.sumOf { it.usageMillis } } }
+    val sorted = when (s.sortMode) {
         "Least used" -> totals.sortedBy { it.second }
-        "A–Z" -> totals.sortedBy { label(it.first).lowercase(Locale.getDefault()) }
+        "A\u2013Z" -> totals.sortedBy { label(it.first).lowercase(Locale.getDefault()) }
         else -> totals.sortedByDescending { it.second }
     }
-    val shown = if (maxApps == "All") sorted else sorted.take(maxApps.toIntOrNull() ?: sorted.size)
+    val shown = sorted.take(s.maxApps.toIntOrNull() ?: sorted.size)
     val total = totals.sumOf { it.second }
-    val daily = remember(filtered) {
-        filtered.groupBy { it.dayStart }.mapValues { it.value.sumOf { item -> item.usageMillis } }.toSortedMap()
-    }
+    val daily = remember(filtered) { filtered.groupBy { it.dayStart }.mapValues { e -> e.value.sumOf { it.usageMillis } }.toSortedMap() }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = accent, secondary = Mint, background = Ink, surface = Panel,
-        onBackground = White, onSurface = White, onSurfaceVariant = Muted, outline = Color(0xFF34415A)
-    )) {
-        ModalNavigationDrawer(
-            drawerState = drawerState,
-            drawerContent = {
-                ModalDrawerSheet(drawerContainerColor = Panel, drawerContentColor = White) {
-                    Column(Modifier.fillMaxWidth().padding(22.dp)) {
-                        Box(Modifier.size(58.dp).background(accent.copy(alpha = .16f), RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
-                            Text("◷", color = accent, style = MaterialTheme.typography.displaySmall)
+    MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = Ink, surface = Panel, onSurfaceVariant = Muted)) {
+        ModalNavigationDrawer(drawerState = drawer, drawerContent = {
+            ModalDrawerSheet(drawerContainerColor = Panel) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("AppTime", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Tile(Color(0xFF8B9CFF), "\u23F3 Today", formatDuration(today.total))
+                    Tile(Color(0xFF5CE0C0), "\uD83D\uDD13 Unlocks", if (Build.VERSION.SDK_INT >= 28) today.unlocks.toString() else "\u2014")
+                    today.top.firstOrNull()?.let { Tile(Color(0xFFFF7895), "\uD83C\uDFC6 Top app", it.first) }
+                    Text("\uD83D\uDD14 Daily limit", fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0, 2, 4, 6).forEach { h ->
+                            FilterChip(selected = limit == h, label = { Text(if (h == 0) "Off" else "${h}h") }, onClick = {
+                                limit = h
+                                prefs.edit().putInt("limit_hours", h).remove("notified_day").apply()
+                                if (h > 0 && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            })
                         }
-                        Spacer(Modifier.height(14.dp))
-                        Text("AppTime", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                        Text("Your time. Your perspective.", color = Muted, style = MaterialTheme.typography.bodySmall)
                     }
-                    HorizontalDivider(color = White.copy(alpha = .08f))
-                    Page.values().forEach { target ->
-                        NavigationDrawerItem(
-                            label = { Text(target.title) },
-                            selected = page == target,
-                            onClick = { page = target; scope.launch { drawerState.close() } },
-                            icon = { Text(pageGlyph(target), color = if (page == target) accent else Muted) },
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp),
-                            colors = NavigationDrawerItemDefaults.colors(
-                                selectedContainerColor = accent.copy(alpha = .15f),
-                                selectedTextColor = White,
-                                unselectedTextColor = Muted
-                            )
-                        )
-                    }
-                    HorizontalDivider(Modifier.padding(vertical = 12.dp), color = White.copy(alpha = .08f))
-                    NavigationDrawerItem(
-                        label = { Text("Settings") }, selected = false,
-                        onClick = { scope.launch { drawerState.close() }; settingsOpen = true },
-                        icon = { Text("⚙", color = Muted) },
-                        modifier = Modifier.padding(horizontal = 12.dp)
-                    )
-                    Spacer(Modifier.height(20.dp))
+                    HorizontalDivider()
+                    TextButton(onClick = { sync() }) { Text(if (loading) "\uD83D\uDD04 Refreshing\u2026" else "\uD83D\uDD04 Refresh data") }
+                    TextButton(onClick = onPermission) { Text("\uD83D\uDD10 Usage access") }
+                    TextButton(onClick = { settingsOpen = true; scope.launch { drawer.close() } }) { Text("\u2699\uFE0F Settings") }
                 }
             }
-        ) {
+        }) {
             Scaffold(
                 containerColor = Ink,
                 topBar = {
                     TopAppBar(
-                        title = {
-                            Column {
-                                Text(page.title, fontWeight = FontWeight.Bold)
-                                Text(page.subtitle, style = MaterialTheme.typography.labelSmall, color = Muted)
-                            }
-                        },
-                        navigationIcon = { IconButton(onClick = { scope.launch { drawerState.open() } }) { Text("☰", style = MaterialTheme.typography.headlineSmall) } },
-                        actions = {
-                            IconButton(onClick = {
-                                if (!loading && hasAccess) scope.launch {
-                                    loading = true
-                                    try { rows = withContext(Dispatchers.IO) { refresh() } } finally { loading = false }
-                                }
-                            }) { Text(if (loading) "…" else "↻", color = accent, style = MaterialTheme.typography.headlineSmall) }
-                            IconButton(onClick = { settingsOpen = true }) { Text("⋮", style = MaterialTheme.typography.headlineSmall) }
-                        },
-                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Ink, titleContentColor = White)
+                        title = { Text("${page.emoji} ${page.title}", fontWeight = FontWeight.Bold) },
+                        navigationIcon = { IconButton(onClick = { scope.launch { drawer.open() } }) { Text("\u2630", fontSize = 24.sp) } },
+                        actions = { IconButton(onClick = { settingsOpen = true }) { Text("\u2699\uFE0F", fontSize = 20.sp) } },
+                        colors = TopAppBarDefaults.topAppBarColors(containerColor = Ink, titleContentColor = Color.White)
                     )
                 },
                 bottomBar = {
                     NavigationBar(containerColor = Panel) {
-                        Page.values().forEach { target ->
+                        Page.values().forEach { t ->
                             NavigationBarItem(
-                                selected = page == target, onClick = { page = target },
-                                icon = { Text(pageGlyph(target), style = MaterialTheme.typography.titleLarge) },
-                                label = { Text(target.title) },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = accent, selectedTextColor = accent,
-                                    indicatorColor = accent.copy(alpha = .14f),
-                                    unselectedIconColor = Muted, unselectedTextColor = Muted
-                                )
+                                selected = page == t, onClick = { page = t },
+                                icon = { Text(t.emoji, fontSize = 24.sp) }, label = { Text(t.title) },
+                                colors = NavigationBarItemDefaults.colors(selectedTextColor = t.color, unselectedTextColor = Muted, indicatorColor = t.color.copy(alpha = .35f))
                             )
                         }
                     }
                 }
             ) { inset ->
-                LazyColumn(
-                    Modifier.fillMaxSize().padding(inset),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    if (!hasAccess) item {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF382B28)), shape = RoundedCornerShape(22.dp)) {
-                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Unlock your usage data", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                Text("Allow Android Usage Access so AppTime can read app activity. Your records stay on this device.", color = Color(0xFFE3C9C1))
-                                Button(onClick = onPermission) { Text("Grant usage access") }
-                            }
+                LazyColumn(Modifier.fillMaxSize().padding(inset), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (!hasAccess) item { Button(onClick = onPermission) { Text("Grant usage access") } }
+                    if (page != Page.HISTORY) item {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Today", "7 days", "30 days", "All time").forEach { FilterChip(selected = period == it, onClick = { period = it }, label = { Text(it) }) }
                         }
                     }
-                    when (page) {
-                        Page.HOME -> {
-                            item { PeriodChips(period) { period = it } }
-                            item {
-                                Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                                    Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Column {
-                                                Text(if (period == "Today") "TODAY'S SCREEN TIME" else period.uppercase() + " SCREEN TIME", color = Muted, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                                Spacer(Modifier.height(7.dp))
-                                                Text(formatDuration(total, timeFormat), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                                            }
-                                            Box(Modifier.size(62.dp).background(accent.copy(alpha = .15f), CircleShape), contentAlignment = Alignment.Center) {
-                                                Text("◷", color = accent, style = MaterialTheme.typography.displaySmall)
-                                            }
-                                        }
-                                        HorizontalDivider(color = White.copy(alpha = .08f))
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Metric("APPS USED", totals.size.toString(), accent)
-                                            Metric("DAYS SAVED", daily.size.toString(), Mint)
-                                            Metric("TOP APP", totals.maxByOrNull { it.second }?.let { label(it.first) } ?: "—", Color(0xFFFFC66D))
-                                        }
-                                    }
-                                }
-                            }
-                            if (weekly) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat) }
-                            item { SectionTitle("Most-used apps", "Your top apps in this period") { page = Page.APPS } }
-                            if (shown.isEmpty()) item { EmptyState("No usage data yet", "Grant Usage Access, then refresh to import the records Android still has available.") }
-                            items(shown.take(5), key = { it.first }) { app ->
-                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { selectedPackage = app.first }
-                            }
-                            item { Text("Usage records are stored on this device. Android controls how far back its history is available.", color = Muted, style = MaterialTheme.typography.bodySmall) }
-                        }
-                        Page.INSIGHTS -> {
-                            item { PeriodChips(period) { period = it } }
-                            item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = timeFormat) }
-                            item { RecentTrend(daily, accent, timeFormat) }
-                        }
-                        Page.APPS -> {
-                            item { PeriodChips(period) { period = it } }
-                            item { SectionTitle("All apps", shown.size.toString() + " shown · " + totals.size.toString() + " tracked") }
-                            if (shown.isEmpty()) item { EmptyState("Nothing to rank yet", "Your app list appears after usage records are imported.") }
-                            items(shown, key = { it.first }) { app ->
-                                AppRow(app.first, label(app.first), app.second, total, accent, packages, bars, timeFormat) { selectedPackage = app.first }
-                            }
-                        }
-                        Page.HISTORY -> {
-                            item { SectionTitle("Usage timeline", "Daily totals saved on this device") }
-                            if (daily.isEmpty()) item { EmptyState("No history available", "Refresh after granting Usage Access to import available Android records.") }
-                            items(daily.entries.toList().asReversed(), key = { it.key }) { entry ->
-                                val date = java.time.Instant.ofEpochMilli(entry.key).atZone(zone).toLocalDate()
-                                Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(date.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())), fontWeight = FontWeight.SemiBold)
-                                            Text(formatDuration(entry.value, timeFormat), color = accent, fontWeight = FontWeight.Bold)
-                                        }
-                                        Text(rows.count { it.dayStart == entry.key }.toString() + " apps recorded", color = Muted, style = MaterialTheme.typography.bodySmall)
-                                        LinearProgressIndicator(
-                                            progress = { (entry.value.toFloat() / (daily.values.maxOrNull() ?: 1L).coerceAtLeast(1L)).coerceIn(0f, 1f) },
-                                            modifier = Modifier.fillMaxWidth().height(6.dp), color = accent, trackColor = PanelRaised
-                                        )
-                                    }
-                                }
-                            }
+                    val appItems = when (page) { Page.HOME -> shown.take(5); Page.APPS -> shown; else -> emptyList() }
+                    if (page == Page.HOME) {
+                        item { Tile(accent, "$period screen time", formatDuration(total, s.timeFormat)) }
+                        item { Tile(Page.APPS.color, "Apps used", totals.size.toString()) }
+                        if (s.showWeekly) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = s.timeFormat) }
+                    }
+                    if (page == Page.INSIGHTS) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = s.timeFormat) }
+                    if (page != Page.INSIGHTS && daily.isEmpty() && rows.isEmpty()) item { Text("No usage data yet. Open the menu and tap Refresh data.", color = Muted) }
+                    items(appItems, key = { it.first }) { app ->
+                        AppRow(app.first, label(app.first), app.second, total, accent, s) { selected = app.first }
+                    }
+                    if (page == Page.HISTORY) {
+                        val all = rows.groupBy { it.dayStart }.toSortedMap().entries.toList().asReversed()
+                        items(all, key = { it.key }) { e ->
+                            val date = Instant.ofEpochMilli(e.key).atZone(zone).toLocalDate()
+                            Tile(Page.HISTORY.color, date.format(DateTimeFormatter.ofPattern("EEE, MMM d")) + " \u00B7 " + e.value.size + " apps", formatDuration(e.value.sumOf { it.usageMillis }, s.timeFormat))
                         }
                     }
                 }
             }
         }
-        if (settingsOpen) {
-            AppTimeSettingsDialog(
-                initial = AppTimeSettings(timeFormat, accentName, compact, weekly, sorting, maxApps, packages, bars, autoRefresh, haptics, animations),
-                onDismiss = { settingsOpen = false },
-                onSave = { v ->
-                    timeFormat = v.timeFormat; accentName = v.accent; compact = v.compactCards
-                    weekly = v.showWeekly; sorting = v.sortMode; maxApps = v.maxApps
-                    packages = v.showPackages; bars = v.showBars; autoRefresh = v.autoRefresh
-                    haptics = v.haptics; animations = v.animations
-                    prefs.edit().putString("time_format", v.timeFormat).putString("accent", v.accent)
-                        .putBoolean("compact_cards", v.compactCards).putBoolean("show_weekly", v.showWeekly)
-                        .putString("sort_mode", v.sortMode).putString("max_apps", v.maxApps)
-                        .putBoolean("show_packages", v.showPackages).putBoolean("show_bars", v.showBars)
-                        .putBoolean("auto_refresh", v.autoRefresh).putBoolean("haptics", v.haptics)
-                        .putBoolean("animations", v.animations).apply()
-                    settingsOpen = false
-                },
-                onPermission = onPermission
-            )
-        }
-        selectedPackage?.let { pkg ->
-            val usage = totals.firstOrNull { it.first == pkg }?.second ?: 0L
+        if (settingsOpen) AppTimeSettingsDialog(
+            initial = s,
+            onDismiss = { settingsOpen = false },
+            onSave = { v ->
+                s = v
+                prefs.edit().putString("time_format", v.timeFormat).putString("accent", v.accent)
+                    .putBoolean("show_weekly", v.showWeekly).putString("sort_mode", v.sortMode).putString("max_apps", v.maxApps)
+                    .putBoolean("show_packages", v.showPackages).putBoolean("show_bars", v.showBars)
+                    .putBoolean("auto_refresh", v.autoRefresh).apply()
+                settingsOpen = false
+            },
+            onPermission = onPermission
+        )
+        selected?.let { pkg ->
             AlertDialog(
-                onDismissRequest = { selectedPackage = null },
-                title = { Text(label(pkg), fontWeight = FontWeight.Bold) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(formatDuration(usage, timeFormat), color = accent, style = MaterialTheme.typography.headlineMedium)
-                        Text("Total recorded usage in the selected period.")
-                        if (packages) Text(pkg, color = Muted, style = MaterialTheme.typography.bodySmall)
-                    }
-                },
-                confirmButton = { TextButton(onClick = { selectedPackage = null }) { Text("Close") } }
+                onDismissRequest = { selected = null },
+                title = { Text(label(pkg)) },
+                text = { Text(formatDuration(totals.firstOrNull { it.first == pkg }?.second ?: 0L, s.timeFormat) + " in this period") },
+                confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } }
             )
         }
     }
 }
 
-private fun pageGlyph(page: Page): String = when (page) {
-    Page.HOME -> "⌂"
-    Page.INSIGHTS -> "▥"
-    Page.APPS -> "▦"
-    Page.HISTORY -> "◷"
-}
-
 @Composable
-private fun PeriodChips(selected: String, onSelect: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Today", "7 days", "30 days", "All time").forEach {
-            FilterChip(selected == it, onClick = { onSelect(it) }, label = { Text(it) })
-        }
+private fun Tile(tint: Color, title: String, value: String) {
+    Column(Modifier.fillMaxWidth().background(tint.copy(alpha = .16f), RoundedCornerShape(20.dp)).padding(16.dp)) {
+        Text(title, color = tint, fontWeight = FontWeight.SemiBold)
+        Text(value, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
 @Composable
-private fun Metric(label: String, value: String, tint: Color) {
-    Column(Modifier.widthIn(max = 105.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = Muted, style = MaterialTheme.typography.labelSmall)
-        Text(value, color = tint, fontWeight = FontWeight.Bold, maxLines = 1, style = MaterialTheme.typography.titleMedium)
+private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: Color, s: AppTimeSettings, onClick: () -> Unit) {
+    val context = LocalContext.current
+    val icon = remember(pkg) {
+        try {
+            val d = context.packageManager.getApplicationIcon(pkg)
+            val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+            d.setBounds(0, 0, 128, 128)
+            d.draw(android.graphics.Canvas(bitmap))
+            bitmap.asImageBitmap()
+        } catch (_: Exception) { null }
     }
-}
-
-@Composable
-private fun SectionTitle(title: String, subtitle: String, action: (() -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
-        }
-        if (action != null) TextButton(onClick = action) { Text("See all") }
-    }
-}
-
-@Composable
-private fun EmptyState(title: String, detail: String) {
-    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-            Text(detail, color = Muted, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
-private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: Color, showPackage: Boolean, showBar: Boolean, format: String, onClick: () -> Unit) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AppIcon(pkg = pkg, name = name, accent = accent)
+                if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(44.dp))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(name, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    if (showPackage) Text(pkg, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    if (s.showPackages) Text(pkg, color = Muted, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(formatDuration(usage, format), fontWeight = FontWeight.Bold)
-                    Text(if (total > 0) (usage.toDouble() / total * 100).toInt().toString() + "% of total" else "—", color = Muted, style = MaterialTheme.typography.labelSmall)
-                }
+                Text(formatDuration(usage, s.timeFormat), fontWeight = FontWeight.Bold)
             }
-            if (showBar) LinearProgressIndicator(
-                progress = { (usage.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth().height(6.dp), color = accent, trackColor = PanelRaised
-            )
-        }
-    }
-}
-
-@Composable
-private fun AppIcon(pkg: String, name: String, accent: Color) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val iconBitmap = remember(pkg) {
-        try {
-            val drawable = context.packageManager.getApplicationIcon(pkg)
-            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 96
-            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 96
-            val bitmap = Bitmap.createBitmap(width.coerceAtMost(256), height.coerceAtMost(256), Bitmap.Config.ARGB_8888)
-            val canvas = AndroidCanvas(bitmap)
-            drawable.setBounds(0, 0, canvas.width, canvas.height)
-            drawable.draw(canvas)
-            bitmap.asImageBitmap()
-        } catch (_: Exception) {
-            null
-        }
-    }
-    if (iconBitmap != null) {
-        Image(
-            bitmap = iconBitmap,
-            contentDescription = "$name app icon",
-            modifier = Modifier.size(48.dp),
-            contentScale = ContentScale.Fit
-        )
-    } else {
-        Box(
-            Modifier.size(48.dp).background(accent.copy(alpha = .14f), RoundedCornerShape(14.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(name.take(1).uppercase(), color = accent, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-        }
-    }
-}
-
-@Composable
-private fun RecentTrend(daily: Map<Long, Long>, accent: Color, format: String) {
-    val entries = daily.entries.toList().takeLast(14)
-    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Recent activity", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            Text("Daily usage trend", color = Muted, style = MaterialTheme.typography.bodySmall)
-            Canvas(Modifier.fillMaxWidth().height(145.dp)) {
-                val max = (entries.maxOfOrNull { it.value } ?: 1L).coerceAtLeast(1L).toFloat()
-                val gap = 8.dp.toPx()
-                val barWidth = ((size.width - gap * (entries.size - 1)) / entries.size.coerceAtLeast(1)).coerceAtLeast(2f)
-                entries.forEachIndexed { index, entry ->
-                    val height = entry.value.toFloat() / max * (size.height - 8.dp.toPx())
-                    drawRoundRect(accent.copy(alpha = .35f + .65f * entry.value.toFloat() / max), Offset(index * (barWidth + gap), size.height - height), Size(barWidth, height.coerceAtLeast(3.dp.toPx())), cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()))
-                }
-            }
-            Text(entries.size.toString() + " saved days · " + formatDuration(entries.sumOf { it.value }, format), color = Muted, style = MaterialTheme.typography.bodySmall)
+            if (s.showBars) LinearProgressIndicator(progress = { (usage.toFloat() / total.coerceAtLeast(1L)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = accent)
         }
     }
 }
