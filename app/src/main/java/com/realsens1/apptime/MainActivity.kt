@@ -1,15 +1,12 @@
 package com.realsens1.apptime
 
-import android.Manifest
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -26,11 +23,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.work.*
 import com.realsens1.apptime.data.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -47,8 +45,9 @@ private val Muted = Color(0xFF9AA8C0)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val work = PeriodicWorkRequestBuilder<UsageSyncWorker>(15, TimeUnit.MINUTES).build()
-        WorkManager.getInstance(this).enqueueUniquePeriodicWork("apptime_usage_sync", ExistingPeriodicWorkPolicy.KEEP, work)
+        val work = WorkManager.getInstance(this)
+        work.enqueueUniquePeriodicWork("apptime_usage_sync", ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<UsageSyncWorker>(15, TimeUnit.MINUTES).build())
+        work.enqueueUniquePeriodicWork("apptime_limit", ExistingPeriodicWorkPolicy.KEEP, PeriodicWorkRequestBuilder<LimitWorker>(15, TimeUnit.MINUTES).build())
         setContent {
             AppTimeScreen(
                 onPermission = { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) },
@@ -100,15 +99,11 @@ fun AppTimeScreen(
     var page by remember { mutableStateOf(Page.HOME) }
     var period by remember { mutableStateOf("Today") }
     var hasAccess by remember { mutableStateOf(permission()) }
-    var loading by remember { mutableStateOf(false) }
     var settingsOpen by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<String?>(null) }
     var today by remember { mutableStateOf(Today()) }
-    var limit by remember { mutableIntStateOf(prefs.getInt("limit_hours", 0)) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val lifecycle = LocalLifecycleOwner.current
+    val owner = LocalLifecycleOwner.current
     val accent = when (s.accent) {
         "Emerald" -> Color(0xFF55D6A0)
         "Rose" -> Color(0xFFFF7895)
@@ -116,33 +111,27 @@ fun AppTimeScreen(
         "Sky" -> Color(0xFF55C8F2)
         else -> Color(0xFF8B9CFF)
     }
-    fun sync() {
-        if (!loading && hasAccess) scope.launch {
-            loading = true
-            try { rows = withContext(Dispatchers.IO) { refresh() } } finally { loading = false }
-        }
-    }
-    LaunchedEffect(Unit) { rows = load() }
-    LaunchedEffect(drawer.targetValue, rows) { today = withContext(Dispatchers.IO) { readToday(context) } }
-    DisposableEffect(lifecycle, s.autoRefresh) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasAccess = permission()
-                if (hasAccess && s.autoRefresh) scope.launch { rows = load() }
+    // Import on every return (so data shows right after granting access), then update today each second
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            hasAccess = permission()
+            rows = withContext(Dispatchers.IO) { if (hasAccess && s.autoRefresh) refresh() else load() }
+            while (hasAccess) {
+                today = withContext(Dispatchers.IO) { readToday(context) }
+                delay(1000)
             }
         }
-        lifecycle.lifecycle.addObserver(observer)
-        onDispose { lifecycle.lifecycle.removeObserver(observer) }
     }
 
     val zone = remember { ZoneId.systemDefault() }
     val now = LocalDate.now(zone)
-    val first = when (period) {
+    fun startOf(date: LocalDate) = date.atStartOfDay(zone).toInstant().toEpochMilli()
+    val first = startOf(when (period) {
         "7 days" -> now.minusDays(6)
         "30 days" -> now.minusDays(29)
         "All time" -> LocalDate.of(2026, 2, 2)
         else -> now
-    }.atStartOfDay(zone).toInstant().toEpochMilli()
+    })
     val filtered = remember(rows, first) { rows.filter { it.dayStart >= first } }
     val totals = remember(filtered) { filtered.groupBy { it.packageName }.map { (pkg, v) -> pkg to v.sumOf { it.usageMillis } } }
     val sorted = when (s.sortMode) {
@@ -152,30 +141,26 @@ fun AppTimeScreen(
     }
     val shown = sorted.take(s.maxApps.toIntOrNull() ?: sorted.size)
     val total = totals.sumOf { it.second }
-    val daily = remember(filtered) { filtered.groupBy { it.dayStart }.mapValues { e -> e.value.sumOf { it.usageMillis } }.toSortedMap() }
+    val days = remember(rows) { rows.groupBy { it.dayStart }.mapValues { e -> e.value.sumOf { it.usageMillis } } }
+    fun time(ms: Long) = formatDuration(ms, s.timeFormat)
 
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, background = Ink, surface = Panel, onSurfaceVariant = Muted)) {
         ModalNavigationDrawer(drawerState = drawer, drawerContent = {
             ModalDrawerSheet(drawerContainerColor = Panel) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("AppTime", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Tile(Color(0xFF8B9CFF), "\u23F3 Today", formatDuration(today.total))
-                    Tile(Color(0xFF5CE0C0), "\uD83D\uDD13 Unlocks", if (Build.VERSION.SDK_INT >= 28) today.unlocks.toString() else "\u2014")
-                    today.top.firstOrNull()?.let { Tile(Color(0xFFFF7895), "\uD83C\uDFC6 Top app", it.first) }
-                    Text("\uD83D\uDD14 Daily limit", fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0, 2, 4, 6).forEach { h ->
-                            FilterChip(selected = limit == h, label = { Text(if (h == 0) "Off" else "${h}h") }, onClick = {
-                                limit = h
-                                prefs.edit().putInt("limit_hours", h).remove("notified_day").apply()
-                                if (h > 0 && Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            })
-                        }
-                    }
-                    HorizontalDivider()
-                    TextButton(onClick = { sync() }) { Text(if (loading) "\uD83D\uDD04 Refreshing\u2026" else "\uD83D\uDD04 Refresh data") }
-                    TextButton(onClick = onPermission) { Text("\uD83D\uDD10 Usage access") }
-                    TextButton(onClick = { settingsOpen = true; scope.launch { drawer.close() } }) { Text("\u2699\uFE0F Settings") }
+                    Text("Your highlights", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    val week = rows.filter { it.dayStart >= startOf(now.minusDays(6)) }
+                    val weekDays = week.map { it.dayStart }.distinct().size
+                    val topWeek = week.groupBy { it.packageName }.maxByOrNull { e -> e.value.sumOf { it.usageMillis } }?.key
+                    Tile(Page.HOME.color, "\u23EA Yesterday", time(days[startOf(now.minusDays(1))] ?: 0L))
+                    Tile(Page.INSIGHTS.color, "\uD83D\uDCC8 Daily average this week", time(week.sumOf { it.usageMillis } / weekDays.coerceAtLeast(1)))
+                    Tile(Page.APPS.color, "\u2764\uFE0F Favorite this week", topWeek?.let(label) ?: "\u2014")
+                    Tile(Page.HISTORY.color, "\uD83C\uDFC6 Biggest day ever", time(days.values.maxOrNull() ?: 0L))
+                    Button(modifier = Modifier.fillMaxWidth(), onClick = {
+                        val text = "Today on my phone: ${time(today.total)}, ${today.unlocks} unlocks (AppTime)"
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share"))
+                    }) { Text("\uD83D\uDCE4 Share today") }
+                    OutlinedButton(modifier = Modifier.fillMaxWidth(), onClick = { settingsOpen = true; scope.launch { drawer.close() } }) { Text("\u2699\uFE0F Settings") }
                 }
             }
         }) {
@@ -202,28 +187,29 @@ fun AppTimeScreen(
                 }
             ) { inset ->
                 LazyColumn(Modifier.fillMaxSize().padding(inset), contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (!hasAccess) item { Button(onClick = onPermission) { Text("Grant usage access") } }
-                    if (page != Page.HISTORY) item {
+                    if (!hasAccess) item {
+                        Text("AppTime needs usage access to show your stats. The data stays on your phone.")
+                        Button(onClick = onPermission) { Text("Grant usage access") }
+                    }
+                    if (page == Page.HOME || page == Page.APPS) item {
                         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Today", "7 days", "30 days", "All time").forEach { FilterChip(selected = period == it, onClick = { period = it }, label = { Text(it) }) }
                         }
                     }
                     val appItems = when (page) { Page.HOME -> shown.take(5); Page.APPS -> shown; else -> emptyList() }
                     if (page == Page.HOME) {
-                        item { Tile(accent, "$period screen time", formatDuration(total, s.timeFormat)) }
+                        item { Tile(accent, "$period screen time", time(if (period == "Today" && hasAccess) today.total else total)) }
+                        if (Build.VERSION.SDK_INT >= 28) item { Tile(Page.INSIGHTS.color, "\uD83D\uDD13 Unlocks today", today.unlocks.toString()) }
                         item { Tile(Page.APPS.color, "Apps used", totals.size.toString()) }
                         if (s.showWeekly) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = s.timeFormat) }
                     }
                     if (page == Page.INSIGHTS) item { WeeklyInsightsScreen(rows = rows, label = label, timeFormat = s.timeFormat) }
-                    if (page != Page.INSIGHTS && daily.isEmpty() && rows.isEmpty()) item { Text("No usage data yet. Open the menu and tap Refresh data.", color = Muted) }
-                    items(appItems, key = { it.first }) { app ->
-                        AppRow(app.first, label(app.first), app.second, total, accent, s) { selected = app.first }
-                    }
+                    if (rows.isEmpty()) item { Text("No usage data yet.", color = Muted) }
+                    items(appItems, key = { it.first }) { app -> AppRow(app.first, label(app.first), app.second, total, accent, s) }
                     if (page == Page.HISTORY) {
-                        val all = rows.groupBy { it.dayStart }.toSortedMap().entries.toList().asReversed()
-                        items(all, key = { it.key }) { e ->
-                            val date = Instant.ofEpochMilli(e.key).atZone(zone).toLocalDate()
-                            Tile(Page.HISTORY.color, date.format(DateTimeFormatter.ofPattern("EEE, MMM d")) + " \u00B7 " + e.value.size + " apps", formatDuration(e.value.sumOf { it.usageMillis }, s.timeFormat))
+                        items(days.keys.sortedDescending(), key = { it }) { day ->
+                            val date = Instant.ofEpochMilli(day).atZone(zone).toLocalDate()
+                            Tile(Page.HISTORY.color, date.format(DateTimeFormatter.ofPattern("EEE, MMM d")), time(days[day] ?: 0L))
                         }
                     }
                 }
@@ -242,14 +228,6 @@ fun AppTimeScreen(
             },
             onPermission = onPermission
         )
-        selected?.let { pkg ->
-            AlertDialog(
-                onDismissRequest = { selected = null },
-                title = { Text(label(pkg)) },
-                text = { Text(formatDuration(totals.firstOrNull { it.first == pkg }?.second ?: 0L, s.timeFormat) + " in this period") },
-                confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } }
-            )
-        }
     }
 }
 
@@ -262,7 +240,7 @@ private fun Tile(tint: Color, title: String, value: String) {
 }
 
 @Composable
-private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: Color, s: AppTimeSettings, onClick: () -> Unit) {
+private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: Color, s: AppTimeSettings) {
     val context = LocalContext.current
     val icon = remember(pkg) {
         try {
@@ -273,7 +251,7 @@ private fun AppRow(pkg: String, name: String, usage: Long, total: Long, accent: 
             bitmap.asImageBitmap()
         } catch (_: Exception) { null }
     }
-    Card(Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(20.dp)) {
+    Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (icon != null) Image(icon, contentDescription = null, modifier = Modifier.size(44.dp))

@@ -1,5 +1,11 @@
 package com.realsens1.apptime
 
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -9,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +44,17 @@ fun AppTimeSettingsDialog(
     onPermission: () -> Unit
 ) {
     var value by remember { mutableStateOf(initial) }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("apptime_settings", 0) }
+    var limit by remember { mutableIntStateOf(prefs.getInt("limit_hours", 0)) }
+    var unlocks by remember { mutableIntStateOf(prefs.getInt("unlock_limit", 0)) }
+    var privacy by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    fun allowAlerts() {
+        if (Build.VERSION.SDK_INT >= 33) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "" }
+
     Dialog(onDismissRequest = { onSave(value) }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
@@ -55,13 +73,36 @@ fun AppTimeSettingsDialog(
                     Toggle("\uD83D\uDCE6", "Package names", value.showPackages) { value = value.copy(showPackages = it) }
                     Toggle("\uD83D\uDCF6", "Progress bars", value.showBars) { value = value.copy(showBars = it) }
                 }
-                Section("Data") {
+                Section("Reminders") {
+                    Choice("\u23F0", "Screen time", if (limit == 0) "Off" else "${limit}h", listOf("Off", "1h", "2h", "4h", "6h", "8h", "10h")) {
+                        limit = it.removeSuffix("h").toIntOrNull() ?: 0
+                        prefs.edit().putInt("limit_hours", limit).remove("notified_day").apply()
+                        if (limit > 0) allowAlerts()
+                    }
+                    Choice("\uD83D\uDD13", "Unlocks", if (unlocks == 0) "Off" else unlocks.toString(), listOf("Off", "30", "50", "80", "120")) {
+                        unlocks = it.toIntOrNull() ?: 0
+                        prefs.edit().putInt("unlock_limit", unlocks).remove("unlock_day").apply()
+                        if (unlocks > 0) allowAlerts()
+                    }
+                    Link("\uD83D\uDD14", "Notification settings") {
+                        context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                }
+                Section("Data and about") {
                     Toggle("\uD83D\uDD04", "Refresh on return", value.autoRefresh) { value = value.copy(autoRefresh = it) }
-                    Item("\uD83D\uDD10", "Usage access", onPermission) { Text("\u203A", fontSize = 24.sp) }
+                    Link("\uD83D\uDD10", "Usage access", onPermission)
+                    Link("\uD83D\uDEE1\uFE0F", "Privacy") { privacy = true }
+                    Link("\u2139\uFE0F", "Version $version") { }
                 }
             }
         }
     }
+    if (privacy) AlertDialog(
+        onDismissRequest = { privacy = false },
+        title = { Text("Privacy") },
+        text = { Text("AppTime reads your phone's app usage to show stats. It stays on your device (Android's own backup may copy it). The app has no accounts, ads or internet access.") },
+        confirmButton = { TextButton(onClick = { privacy = false }) { Text("OK") } }
+    )
 }
 
 @Composable
@@ -77,6 +118,11 @@ private fun Item(icon: String, title: String, onClick: () -> Unit, trailing: @Co
         Text(title, Modifier.weight(1f))
         trailing()
     }
+}
+
+@Composable
+private fun Link(icon: String, title: String, onClick: () -> Unit) {
+    Item(icon, title, onClick) { }
 }
 
 @Composable
