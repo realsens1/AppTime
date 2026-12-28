@@ -68,7 +68,6 @@ fun ScoreCard(score: Score) {
             Text("\uD83D\uDD25 ${score.streak} day streak (2h a day)")
             Text("\uD83C\uDFC6 Best day: ${formatDuration(score.best)}")
             Text("New card colors at levels 5, 10, 20 and 30", style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { context.startActivity(Intent(context, FriendsActivity::class.java)) }) { Text("Friends and account") }
             OutlinedButton(onClick = {
                 val text = "My AppTime score: Level ${score.level} ${score.title}, ${score.streak} day streak, best day ${formatDuration(score.best)}"
                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
